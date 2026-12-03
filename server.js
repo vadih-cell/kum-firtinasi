@@ -6,7 +6,7 @@ const S = require('./public/shared.js');
 const BOTS = require('./bots.js');
 
 const app = express();
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 })); // güncellemeler hemen görünsün
 app.get('/saglik', (req, res) => res.send('ok'));
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 8000 });
