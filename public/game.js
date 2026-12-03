@@ -371,6 +371,22 @@
   };
   $('btnStart').onclick = () => { audio(); tryFull(); socket.emit('start'); };
   $('btnRematch').onclick = () => { audio(); socket.emit('start'); };
+  // 🚪 Çık: iki kez basınca odadan çıkıp ana menüye döner
+  let exitArm = 0;
+  $('btnExit').onclick = () => {
+    const now = performance.now();
+    if (now - exitArm > 2500) {
+      exitArm = now; $('btnExit').textContent = 'Emin misin?';
+      setTimeout(() => { if (performance.now() - exitArm >= 2400) $('btnExit').textContent = '🚪 Çık'; }, 2500);
+      return;
+    }
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+    socket.disconnect();
+    location.href = location.pathname;
+  };
+  $('btnLobby').onclick = () => socket.emit('toLobby');
+
   $('btnSound').onclick = () => { muted = !muted; store.set('kf_mute', muted ? '1' : '0'); $('btnSound').textContent = muted ? '🔇' : '🔊'; };
   $('btnSound').textContent = muted ? '🔇' : '🔊';
   $('btnFull').onclick = () => tryFull(true);
@@ -397,7 +413,7 @@
     $('hud').hidden = !inGame;
     const host = lobby && lobby.hostId === myId;
     $('endPanel').hidden = !(inGame && phase === 'matchEnd');
-    $('btnRematch').hidden = !host;
+    $('btnRematch').hidden = !host; $('btnLobby').hidden = !host;
     $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
     checkRotate();
   }
@@ -438,7 +454,7 @@
     const ids = new Set(l.players.map((p) => p.id));
     for (const id of [...players.keys()]) if (!ids.has(id)) players.delete(id);
     for (const p of l.players) { const q = P(p.id); q.nick = p.nick; q.color = p.color; q.score = p.score; }
-    if (l.phase === 'lobby') phase = 'lobby';
+    if (l.phase === 'lobby') { phase = 'lobby'; lastPhase = 'lobby'; if (msg && msg.until === Infinity) msg = null; }
     renderLobby(); updateScreens();
   });
   socket.on('snap', (s) => {

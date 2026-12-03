@@ -242,6 +242,22 @@
   $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(inviteUrl()); $('btnCopy').textContent = 'Kopyalandı ✓'; } catch (e) { window.prompt('Linki kopyala:', inviteUrl()); } setTimeout(() => ($('btnCopy').textContent = 'Linki Kopyala'), 1500); };
   $('btnStart').onclick = () => { audio(); tryFull(); socket.emit('start'); };
   $('btnRematch').onclick = () => socket.emit('start');
+  // 🚪 Çık: iki kez basınca odadan çıkıp ana menüye döner
+  let exitArm = 0;
+  $('btnExit').onclick = () => {
+    const now = performance.now();
+    if (now - exitArm > 2500) {
+      exitArm = now; $('btnExit').textContent = 'Emin misin?';
+      setTimeout(() => { if (performance.now() - exitArm >= 2400) $('btnExit').textContent = '🚪 Çık'; }, 2500);
+      return;
+    }
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+    socket.disconnect();
+    location.href = location.pathname;
+  };
+  $('btnLobby').onclick = () => socket.emit('toLobby');
+
   $('joinA').onclick = () => socket.emit('choose', { team: 'A' }); $('joinB').onclick = () => socket.emit('choose', { team: 'B' });
   $('botA').onclick = () => socket.emit('addBot', { team: 'A' }); $('botB').onclick = () => socket.emit('addBot', { team: 'B' });
   $('botLv').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
@@ -305,7 +321,7 @@
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch); $('hud').hidden = !inGame;
     const host = lobby && lobby.hostId === myId;
-    $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host;
+    $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host;
     $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
     $('rotate').classList.toggle('need', innerHeight > innerWidth);
   }
@@ -315,7 +331,7 @@
     const ids = new Set(l.players.map((p) => p.id));
     for (const id of [...players.keys()]) if (!ids.has(id)) players.delete(id);
     for (const p of l.players) { const q = P(p.id); Object.assign(q, { nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: p.bot }); }
-    if (l.phase === 'lobby') phase = 'lobby';
+    if (l.phase === 'lobby') { phase = 'lobby'; lastPhase = 'lobby'; if (msg && msg.until === Infinity) msg = null; try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {} }
     if (l.score) score = l.score;
     renderLobby(); updateScreens();
   });
