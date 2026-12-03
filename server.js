@@ -370,5 +370,7 @@ function swordHit(room, p) {
 }
 const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
+require('./bunker-server.js')(io, { isAdminKey }); // Bedouin Bunker (/bunker)
+
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Bedouin Storm çalışıyor: http://localhost:' + PORT));

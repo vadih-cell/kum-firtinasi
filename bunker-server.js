@@ -1,0 +1,273 @@
+// Bedouin Bunker sunucusu: /bunker kanalı, 5'e 5 takımlar, turlar, botlar
+const B = require('./public/bunker/bshared.js');
+
+module.exports = function bunker(io, { isAdminKey }) {
+  const nsp = io.of('/bunker');
+  const rooms = new Map();
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const BOT_NAMES = { A: ['Hamid', 'Salih', 'Faris', 'Mansur', 'Raşid'], B: ['Halil', 'Hasan', 'Rıza', 'Kemal', 'Necip'] };
+  const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const cleanNick = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi';
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+  function newCode() { let c; do { c = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join(''); } while (rooms.has(c)); return c; }
+  const list = (room) => [...room.players.values()];
+  const teamCount = (room, t) => list(room).filter((p) => p.team === t).length;
+  const humans = (room) => list(room).filter((p) => !p.bot);
+
+  function info(room) {
+    return {
+      code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, score: room.score,
+      players: list(room).map((p) => ({ id: p.id, nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: !!p.bot })),
+    };
+  }
+  const sendLobby = (room) => nsp.to(room.code).emit('lobby', info(room));
+  const fx = (room, d) => nsp.to(room.code).emit('fx', d);
+
+  function newPlayer(id, nick, team) {
+    return { id, nick: cleanNick(nick), team, ch: 'bedevi', w: 'tufek', x: 0, y: 0, a: 0, hp: B.MAX_HP, alive: false, inRound: false, mv: 0, last: 0 };
+  }
+  function pickTeam(room) { return teamCount(room, 'A') <= teamCount(room, 'B') ? 'A' : 'B'; }
+
+  function setChoice(room, p, d) {
+    if (!d) return;
+    if ((d.team === 'A' || d.team === 'B') && d.team !== p.team && teamCount(room, d.team) < B.TEAM_MAX && !p.inRound) {
+      p.team = d.team;
+      if (B.CHARS[p.ch].team && B.CHARS[p.ch].team !== p.team) p.ch = 'bedevi'; // Lawrence/Kuşçubaşı yanlış takıma geçemez
+    }
+    if (d.ch && B.CHARS[d.ch]) {
+      const C = B.CHARS[d.ch];
+      const taken = C.unique && list(room).some((o) => o !== p && o.ch === d.ch);
+      if (!taken && (!C.team || C.team === p.team)) p.ch = d.ch;
+    }
+    if (d.w && B.WEAPONS[d.w]) p.w = d.w;
+  }
+
+  function addBot(room, team) {
+    if (teamCount(room, team) >= B.TEAM_MAX) return;
+    const used = new Set(list(room).map((p) => p.nick));
+    const nick = BOT_NAMES[team].find((n) => !used.has(n)) || 'Bot';
+    const p = newPlayer('bot-' + Math.random().toString(36).slice(2, 9), nick, team);
+    p.bot = true; p.w = ['tufek', 'tufek', 'tabanca', 'kilic'][Math.floor(Math.random() * 4)];
+    p.ai = {};
+    room.players.set(p.id, p);
+  }
+
+  function startMatch(room) { room.score = { A: 0, B: 0 }; room.round = 0; startRound(room); }
+  function startRound(room) {
+    room.round++;
+    const now = Date.now();
+    const spawned = {};
+    for (const t of ['A', 'B']) {
+      const sp = B.SPAWNS[t].slice().sort(() => Math.random() - 0.5);
+      list(room).filter((p) => p.team === t).forEach((p, i) => {
+        const s = sp[i % sp.length];
+        Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: t === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
+        if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
+        spawned[p.id] = { x: p.x, y: p.y, a: p.a };
+      });
+    }
+    room.phase = 'countdown'; room.phaseEnd = now + 4000; room.roundEnd = now + 4000 + B.ROUND_TIME;
+    nsp.to(room.code).emit('round', { round: room.round, spawns: spawned, score: room.score });
+    sendLobby(room);
+  }
+  function endRound(room, winner) {
+    const now = Date.now();
+    if (winner) room.score[winner]++;
+    room.phase = 'roundEnd'; room.phaseEnd = now + 3500;
+    nsp.to(room.code).emit('roundEnd', { winner, score: room.score });
+  }
+
+  function damage(room, v, dmg, by, w) {
+    if (!v.alive || room.phase !== 'playing') return;
+    v.hp -= dmg;
+    fx(room, { t: 'hit', id: v.id, by, dmg });
+    if (v.hp <= 0) { v.alive = false; v.hp = 0; fx(room, { t: 'die', id: v.id, by, w }); }
+  }
+
+  function attack(room, p, x, y, a) {
+    if (!p.alive || room.phase !== 'playing') return;
+    const W = B.WEAPONS[p.w], now = Date.now();
+    if (now - p.last < W.cd * 0.85) return;
+    p.last = now;
+    if (p.w === 'kilic') {
+      fx(room, { t: 'slash', id: p.id });
+      for (const v of list(room)) {
+        if (!v.alive || v.team === p.team) continue;
+        const d = Math.hypot(v.x - p.x, v.y - p.y);
+        if (d < W.range && Math.abs(angDiff(Math.atan2(v.y - p.y, v.x - p.x), a)) < 0.75) damage(room, v, W.dmg, p.id, p.w);
+      }
+      return;
+    }
+    a += (Math.random() - 0.5) * W.spread * 2;
+    const wall = B.castRay(x, y, a, W.range);
+    let best = null, bd = wall.d;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    for (const v of list(room)) {
+      if (!v.alive || v.team === p.team || v === p) continue;
+      const ox = v.x - x, oy = v.y - y, t = ox * dx + oy * dy;
+      if (t <= 0 || t >= bd) continue;
+      const perp = Math.abs(ox * dy - oy * dx);
+      if (perp < 0.32) { bd = t; best = v; }
+    }
+    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: p.w, hit: best ? best.id : null });
+    if (best) damage(room, best, W.dmg, p.id, p.w);
+  }
+
+  // ---------- botlar ----------
+  function bfs(sx, sy, tx, ty) {
+    const N = B.N, start = sy * N + sx, goal = ty * N + tx;
+    if (start === goal) return [];
+    const prev = new Int32Array(N * N).fill(-1); prev[start] = start;
+    const q = [start];
+    for (let h = 0; h < q.length; h++) {
+      const c = q[h]; if (c === goal) break;
+      const cx = c % N, cy = (c / N) | 0;
+      for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + ax, ny = cy + ay; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const n = ny * N + nx; if (prev[n] !== -1 || B.solid(nx + 0.5, ny + 0.5)) continue;
+        prev[n] = c; q.push(n);
+      }
+    }
+    if (prev[goal] === -1) return [];
+    const path = []; for (let c = goal; c !== start; c = prev[c]) path.push({ x: (c % N) + 0.5, y: ((c / N) | 0) + 0.5 });
+    return path.reverse();
+  }
+  const LV = [{ err: 0.12, react: [800, 1300], rate: 1.8 }, { err: 0.06, react: [450, 800], rate: 1.3 }, { err: 0.025, react: [220, 450], rate: 1.05 }];
+  function botThink(room, p, dt, now) {
+    const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w];
+    if (room.phase !== 'playing') return;
+    let foe = null, fd = 1e9, near = null, nd = 1e9;
+    for (const v of list(room)) {
+      if (!v.alive || v.team === p.team) continue;
+      const d = Math.hypot(v.x - p.x, v.y - p.y);
+      if (d < nd) { nd = d; near = v; }
+      if (d < fd && d < 22 && B.los(p.x, p.y, v.x, v.y)) { fd = d; foe = v; }
+    }
+    let goal = near;
+    const melee = p.w === 'kilic';
+    if (foe) {
+      const want = Math.atan2(foe.y - p.y, foe.x - p.x), da = angDiff(want, p.a);
+      p.a += Math.max(-6 * dt, Math.min(6 * dt, da));
+      if (ai.seen !== foe.id) { ai.seen = foe.id; ai.seenAt = now + rnd(L.react[0], L.react[1]); }
+      if (!melee && fd < W.range) {
+        goal = fd > W.range * 0.5 ? foe : null; // menzildeyse dur ve ateş et
+        if (now >= ai.seenAt && now >= ai.next && Math.abs(da) < 0.2) {
+          attack(room, p, p.x, p.y, p.a + rnd(-L.err, L.err) * (0.5 + fd / 10));
+          ai.next = now + W.cd * L.rate * rnd(1, 1.4);
+        }
+        if (Math.random() < 0.02) ai.strafe = rnd(-1, 1);
+        const sx = -Math.sin(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt, sy = Math.cos(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt;
+        B.move(p, sx, sy);
+      } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
+    } else ai.seen = null;
+    if (goal) {
+      if (now > ai.pathT || !ai.path.length) { ai.path = bfs(Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
+      const n = ai.path[0];
+      if (n) {
+        const dx = n.x - p.x, dy = n.y - p.y, d = Math.hypot(dx, dy);
+        if (d < 0.2) ai.path.shift();
+        else {
+          const sp = (melee && foe ? B.SPEED.run : B.SPEED.walk) * W.speed * dt;
+          B.move(p, (dx / d) * sp, (dy / d) * sp);
+          if (!foe) p.a = Math.atan2(dy, dx);
+          p.mv = 1;
+        }
+      }
+    } else p.mv = 0;
+  }
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      if (room.phase === 'lobby') continue;
+      if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
+      if (room.phase === 'playing') {
+        for (const p of list(room)) if (p.bot && p.alive) botThink(room, p, 0.05, now);
+        const aliveA = list(room).filter((p) => p.inRound && p.alive && p.team === 'A').length;
+        const aliveB = list(room).filter((p) => p.inRound && p.alive && p.team === 'B').length;
+        if (!aliveA || !aliveB) endRound(room, aliveA ? 'A' : aliveB ? 'B' : null);
+        else if (now >= room.roundEnd) endRound(room, aliveA > aliveB ? 'A' : aliveB > aliveA ? 'B' : null);
+      } else if (room.phase === 'roundEnd' && now >= room.phaseEnd) {
+        const champ = ['A', 'B'].find((t) => room.score[t] >= B.WIN_ROUNDS);
+        if (champ) { room.phase = 'matchEnd'; nsp.to(room.code).emit('matchEnd', { winner: champ, score: room.score }); sendLobby(room); }
+        else if (teamCount(room, 'A') && teamCount(room, 'B')) startRound(room);
+        else { room.phase = 'lobby'; sendLobby(room); }
+      }
+      nsp.to(room.code).volatile.emit('snap', {
+        ph: room.phase, pe: Math.max(0, room.phaseEnd - now), rt: Math.max(0, room.roundEnd - now),
+        pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0]),
+      });
+    }
+  }, 50);
+
+  nsp.on('connection', (socket) => {
+    const roomOf = () => rooms.get(socket.data.room);
+    const me = () => { const r = roomOf(); return r && r.players.get(socket.id); };
+    const join = (room, nick) => {
+      const p = newPlayer(socket.id, nick, pickTeam(room));
+      room.players.set(socket.id, p);
+      if (!room.hostId) room.hostId = socket.id;
+      socket.join(room.code); socket.data.room = room.code;
+      return p;
+    };
+    socket.on('create', (d, cb) => {
+      if (typeof cb !== 'function' || socket.data.room) return;
+      const code = newCode();
+      const room = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 1 };
+      rooms.set(code, room);
+      join(room, d && d.nick);
+      room.adminId = isAdminKey(d && d.admin) ? socket.id : null;
+      cb({ ok: true, id: socket.id, code, admin: !!room.adminId });
+      sendLobby(room);
+    });
+    socket.on('join', (d, cb) => {
+      if (typeof cb !== 'function' || socket.data.room) return;
+      const room = rooms.get(String((d && d.code) || '').toUpperCase().slice(0, 8));
+      if (!room) return cb({ err: 'Oda bulunamadı. Yeni oda kurabilirsin.' });
+      if (room.players.size >= B.TEAM_MAX * 2) {
+        const bot = list(room).reverse().find((p) => p.bot);
+        if (bot && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(bot.id);
+        else return cb({ err: 'Oda dolu (5\'e 5).' });
+      }
+      join(room, d && d.nick);
+      cb({ ok: true, id: socket.id, code: room.code });
+      sendLobby(room);
+    });
+    socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
+    socket.on('start', () => {
+      const room = roomOf();
+      if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+      if (teamCount(room, 'A') && teamCount(room, 'B')) startMatch(room);
+    });
+    socket.on('st', (d) => {
+      const p = me(); if (!p || !p.alive || !d) return;
+      const x = num(d.x, p.x), y = num(d.y, p.y);
+      if (Math.hypot(x - p.x, y - p.y) < 2 && !B.solid(x, y)) { p.x = x; p.y = y; }
+      p.a = num(d.a, p.a); p.mv = d.mv ? 1 : 0;
+    });
+    socket.on('fire', (d) => {
+      const room = roomOf(), p = me(); if (!room || !p || !d) return;
+      let x = num(d.x, p.x), y = num(d.y, p.y);
+      if (Math.hypot(x - p.x, y - p.y) > 1.5) { x = p.x; y = p.y; }
+      attack(room, p, x, y, num(d.a, p.a));
+    });
+    const adminOnly = (fn) => (d) => { const room = roomOf(); if (room && room.adminId === socket.id && ['lobby', 'matchEnd'].includes(room.phase)) { fn(room, d); sendLobby(room); } };
+    socket.on('addBot', adminOnly((room, d) => addBot(room, d && d.team === 'B' ? 'B' : 'A')));
+    socket.on('removeBot', adminOnly((room, d) => { const b = room.players.get(d && d.id); if (b && b.bot) room.players.delete(b.id); }));
+    socket.on('botLevel', (d) => { const room = roomOf(); if (room && room.adminId === socket.id) { room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1)))); sendLobby(room); } });
+    socket.on('disconnect', () => {
+      const room = roomOf(); if (!room) return;
+      const p = room.players.get(socket.id);
+      room.players.delete(socket.id);
+      if (p) fx(room, { t: 'left', id: socket.id, nick: p.nick });
+      if (room.adminId === socket.id) { room.adminId = null; for (const b of list(room)) if (b.bot) room.players.delete(b.id); }
+      const hs = humans(room);
+      if (!hs.length) { rooms.delete(room.code); return; }
+      if (room.hostId === socket.id) room.hostId = hs[0].id;
+      if (room.phase !== 'lobby' && (!teamCount(room, 'A') || !teamCount(room, 'B'))) room.phase = 'lobby';
+      sendLobby(room);
+    });
+  });
+};

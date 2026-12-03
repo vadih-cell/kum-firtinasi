@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2a1c12">
+<meta property="og:title" content="Bedouin Bunker">
+<meta property="og:description" content="Arap İsyanı ile Osmanlı arasında 5'e 5 birinci şahıs çatışma. Linke tıkla, takımını seç!">
+<title>Bedouin Bunker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #1a120c; overflow: hidden; color: #f6e7c8;
+    font-family: 'Pixelify Sans', ui-monospace, monospace; user-select: none; -webkit-user-select: none; overscroll-behavior: none; touch-action: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #view { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  #ui { position: absolute; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    gap: 10px; padding: 16px 12px 30px; z-index: 10; overflow-y: auto; touch-action: pan-y; background: rgba(26,18,12,.55); }
+  #menu { justify-content: center; }
+  [hidden] { display: none !important; }
+  .panel { background: rgba(42,28,18,.93); border: 3px solid #d9a35f; box-shadow: 0 0 0 3px #1a120c, 6px 6px 0 rgba(0,0,0,.4);
+    padding: 14px 16px; width: min(560px, 96vw); display: flex; flex-direction: column; gap: 9px; }
+  h1 { margin: 0; font-size: clamp(36px, 10vw, 60px); color: #f3c76b; text-align: center; line-height: .95; letter-spacing: 2px;
+    text-shadow: 3px 3px 0 #8a3b1f, 6px 6px 0 #1a120c; }
+  .sub { margin: 0; text-align: center; color: #e9c99a; }
+  input { font: inherit; font-size: 20px; padding: 10px 12px; border: 3px solid #1a120c; background: #f6e7c8; color: #2a1c12; outline: none; width: 100%; user-select: text; -webkit-user-select: text; }
+  button { font: inherit; font-weight: 700; font-size: 18px; padding: 9px 12px; border: 3px solid #1a120c; cursor: pointer;
+    background: #d9823a; color: #1a120c; box-shadow: 0 4px 0 #8a3b1f; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a3b1f; }
+  button:disabled { opacity: .45; }
+  button.alt { background: #f0d9ae; box-shadow: 0 4px 0 #9a6a3a; }
+  button.wa { background: #3ccf6a; box-shadow: 0 4px 0 #1d7a3a; }
+  button.sel { background: #f3c76b; outline: 3px solid #fff3c4; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > button { flex: 1 1 0; min-width: 0; font-size: 16px; padding: 8px 6px; }
+  .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .team { border: 3px solid; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-height: 120px; }
+  .team h3 { margin: 0 0 2px; font-size: 17px; text-align: center; }
+  .pl { display: flex; align-items: center; gap: 4px; font-size: 15px; background: rgba(255,255,255,.07); padding: 3px 5px; }
+  .pl .x { margin-left: auto; background: none; border: none; box-shadow: none; color: #ff8a7a; padding: 0 4px; font-size: 16px; }
+  .lbl { font-size: 14px; color: #d9b98a; margin: 2px 0 -4px; }
+  .code { font-size: 26px; text-align: center; letter-spacing: 6px; color: #f3c76b; }
+  .muted { color: #c9a98a; text-align: center; font-size: 14px; margin: 0; }
+  .err { color: #ff8a7a; text-align: center; min-height: 1em; }
+  .me { display: flex; gap: 10px; align-items: center; }
+  #preview { width: 72px; height: 120px; image-rendering: pixelated; background: rgba(0,0,0,.25); border: 2px solid #9a6a3a; }
+  .help { font-size: 13px; color: #e0c39a; text-align: center; line-height: 1.35; }
+  #hud { position: fixed; top: 6px; right: 8px; z-index: 6; display: flex; gap: 6px; }
+  #hud button { font-size: 14px; padding: 4px 8px; box-shadow: 0 2px 0 #8a3b1f; opacity: .85; }
+  #touch { position: fixed; inset: 0; z-index: 5; touch-action: none; }
+  #bFire { position: absolute; border-radius: 50%; border: 3px solid rgba(246,231,200,.6); background: rgba(138,59,31,.45); color: #f6e7c8;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; touch-action: none; }
+  #bFire.on { background: rgba(217,130,58,.75); }
+  #endPanel { position: fixed; left: 50%; bottom: 8%; transform: translateX(-50%); z-index: 8; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  #rotate { position: fixed; inset: 0; z-index: 20; background: #1a120c; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; font-size: 24px; text-align: center; padding: 30px; }
+  #rotate .ph { width: 44px; height: 72px; border: 4px solid #f3c76b; border-radius: 8px; animation: rot 1.6s infinite; }
+  @keyframes rot { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(90deg) } }
+  body.ingame.touch #rotate.need { display: flex; }
+  a.other { color: #f3c76b; text-align: center; font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="320" height="180"></canvas><canvas id="ui"></canvas></div>
+
+<div id="menu" class="screen">
+  <h1>BEDOUIN<br>BUNKER</h1>
+  <p class="sub">Arap İsyanı ⚔ Osmanlı · 5'e 5</p>
+  <div class="panel">
+    <div id="joinInfo" class="muted" hidden></div>
+    <input id="nick" maxlength="12" placeholder="Nickin" autocomplete="off" enterkeyhint="go">
+    <button id="btnGo">Oda Kur</button>
+    <button id="btnSolo" class="alt" hidden>Botlarla Hemen Oyna</button>
+    <button id="btnNew" class="alt" hidden>Yeni oda kur</button>
+    <div id="err" class="err"></div>
+    <a class="other" href="/">← Bedouin Storm (yandan görünüş)</a>
+  </div>
+</div>
+
+<div id="lobby" class="screen" hidden>
+  <div class="panel">
+    <p class="muted">Oda kodu</p>
+    <div id="code" class="code"></div>
+    <div class="teams">
+      <div class="team" id="teamA" style="border-color:#e0523e"><h3 style="color:#e0523e">Arap İsyanı</h3><div id="listA"></div><button id="joinA" class="alt">Bu takıma geç</button></div>
+      <div class="team" id="teamB" style="border-color:#4fb35a"><h3 style="color:#4fb35a">Osmanlı</h3><div id="listB"></div><button id="joinB" class="alt">Bu takıma geç</button></div>
+    </div>
+    <div class="me">
+      <canvas id="preview" width="24" height="40"></canvas>
+      <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+        <div class="lbl">Karakter</div>
+        <div class="row" id="chars"></div>
+        <div class="lbl">Silah (tek seçim)</div>
+        <div class="row" id="weapons"></div>
+      </div>
+    </div>
+    <div id="botCtl" hidden>
+      <div class="lbl">🛡️ Admin · botlar</div>
+      <div class="row"><button id="botA" class="alt">+ Bot Arap</button><button id="botB" class="alt">+ Bot Osmanlı</button><button id="botLv" class="alt">Bot: Normal</button></div>
+    </div>
+    <button id="btnShare" class="wa">WhatsApp'tan Davet Et</button>
+    <button id="btnCopy" class="alt">Linki Kopyala</button>
+    <button id="btnStart">Başlat</button>
+    <p id="waitMsg" class="muted"></p>
+    <div class="help">
+      <b>Telefon:</b> sol parmak hayalet joystick (sonuna kadar it = koş) · sağ parmağı kaydır = dön · ATEŞ tuşu<br>
+      <b>Bilgisayar:</b> WASD yürü · Shift koş · fare ile dön (ekrana tıkla) · sol tık ateş<br>
+      Takımı tamamen düşen turu kaybeder. 4 turu alan kazanır.
+    </div>
+  </div>
+</div>
+
+<div id="touch" hidden><div id="bFire">ATEŞ</div></div>
+<div id="hud" hidden><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
+<div id="endPanel" hidden><button id="btnRematch">Rövanş</button><p id="endMsg" class="muted"></p></div>
+<div id="rotate"><div class="ph"></div>Telefonu yan çevir</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="bshared.js"></script>
+<script src="bunker.js"></script>
+</body>
+</html>
