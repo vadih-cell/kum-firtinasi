@@ -1,4 +1,4 @@
-# Kum Fırtınası
+# Bedouin Storm
 
 Çölde 2-5 kişilik tarayıcı kapışma oyunu. Linki WhatsApp'tan at, nickini yaz, oyna.
 

@@ -361,7 +361,7 @@
 
   const inviteUrl = () => location.origin + '/?oda=' + roomCode;
   $('btnShare').onclick = () => {
-    const text = "Kum Fırtınası'nda kapışalım! 🏜️⚔️ Tıkla, nickini yaz, gel: " + inviteUrl();
+    const text = "Bedouin Storm'da kapışalım! 🏜️⚔️ Tıkla, nickini yaz, gel: " + inviteUrl();
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
   };
   $('btnCopy').onclick = async () => {

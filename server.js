@@ -371,4 +371,4 @@ function swordHit(room, p) {
 const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('Kum Fırtınası çalışıyor: http://localhost:' + PORT));
+server.listen(PORT, () => console.log('Bedouin Storm çalışıyor: http://localhost:' + PORT));
