@@ -3,6 +3,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const S = require('./public/shared.js');
+const BOTS = require('./bots.js');
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
@@ -29,6 +30,7 @@ function makeRoom() {
   const code = newCode();
   const room = {
     code, hostId: null, players: new Map(), phase: 'lobby', phaseEnd: 0, round: 0, winnerId: null,
+    botLevel: 1,
     pickups: S.PICKUPS.map((p, i) => ({ i, k: p.k, on: true, back: 0, cur: p.k })),
     barrels: S.BARRELS.map((b, i) => ({ i, on: true })),
     storm: { on: false, until: 0, next: 0 },
@@ -39,16 +41,26 @@ function makeRoom() {
 
 function lobbyInfo(room) {
   return {
-    code: room.code, phase: room.phase, hostId: room.hostId,
-    players: [...room.players.values()].map((p) => ({ id: p.id, nick: p.nick, color: p.color, score: p.score })),
+    code: room.code, phase: room.phase, hostId: room.hostId, botLevel: room.botLevel,
+    players: [...room.players.values()].map((p) => ({ id: p.id, nick: p.nick, color: p.color, score: p.score, bot: !!p.bot })),
   };
 }
 function sendLobby(room) { io.to(room.code).emit('lobby', lobbyInfo(room)); }
 function fx(room, data) { io.to(room.code).emit('fx', data); }
 
-function addPlayer(room, socket, nick) {
+function freeColor(room) {
   const used = new Set([...room.players.values()].map((p) => p.color));
-  const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
+  return COLORS.find((c) => !used.has(c)) || COLORS[0];
+}
+function addBot(room) {
+  if (room.players.size >= S.MAX_PLAYERS) return;
+  const b = BOTS.makeBot(room, freeColor(room));
+  room.players.set(b.id, b);
+}
+const humans = (room) => [...room.players.values()].filter((p) => !p.bot);
+
+function addPlayer(room, socket, nick) {
+  const color = freeColor(room);
   const p = {
     id: socket.id, nick: cleanNick(nick), color, x: 240, y: 240, vx: 0, vy: 0, f: 1, a: 0, an: 'idle',
     hp: S.MAX_HP, alive: false, inRound: false, w: 'tabanca', ammo: -1, score: 0, lastShot: 0, lastSword: 0,
@@ -85,6 +97,7 @@ function startRound(room) {
     const s = S.SPAWNS[order[i++ % order.length]];
     Object.assign(p, { x: s.x, y: s.y, vx: 0, vy: 0, hp: S.MAX_HP, alive: true, inRound: true, w: 'tabanca', ammo: -1, an: 'idle', f: s.x < 240 ? 1 : -1 });
     p.a = p.f > 0 ? 0 : Math.PI;
+    if (p.bot) { p.ai = BOTS.newAi(); p.onGround = false; p.jbuf = 0; p.coyote = 0; p.dropT = 0; }
     spawns[p.id] = { x: s.x, y: s.y };
   }
   room.phase = 'countdown';
@@ -103,6 +116,7 @@ function kill(room, victim, killerId, how) {
 function damage(room, victim, amount, killerId, how, kx, ky) {
   if (!victim.alive || room.phase !== 'playing') return;
   victim.hp -= amount;
+  if (victim.bot) { victim.vx += kx || 0; victim.vy += ky || 0; }
   fx(room, { t: 'hit', id: victim.id, kx, ky, by: killerId });
   if (victim.hp <= 0) kill(room, victim, killerId, how);
 }
@@ -145,6 +159,7 @@ function tick() {
   for (const room of rooms.values()) {
     if (room.phase === 'lobby') continue;
     if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
+    if (room.phase !== 'matchEnd') for (const p of room.players.values()) if (p.bot && p.alive) BOTS.think(room, p, 0.05, now, BOT_ACT);
 
     if (room.phase === 'playing') {
       // yerden alma
@@ -221,7 +236,11 @@ io.on('connection', (socket) => {
     const code = String((d && d.code) || '').toUpperCase().slice(0, 8);
     const room = rooms.get(code);
     if (!room) return cb({ err: 'Oda bulunamadı. Yeni oda kurabilirsin.' });
-    if (room.players.size >= S.MAX_PLAYERS) return cb({ err: 'Oda dolu (en fazla 5 kişi).' });
+    if (room.players.size >= S.MAX_PLAYERS) {
+      const b = [...room.players.values()].reverse().find((p) => p.bot);
+      if (b && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(b.id);
+      else return cb({ err: 'Oda dolu (en fazla 5 kişi).' });
+    }
     addPlayer(room, socket, d && d.nick);
     cb({ ok: true, id: socket.id, code: room.code, phase: room.phase, round: room.round });
     sendLobby(room);
@@ -245,63 +264,33 @@ io.on('connection', (socket) => {
 
   socket.on('shoot', (d) => {
     const room = roomOf(), p = me();
-    if (!room || !p || !p.alive || room.phase !== 'playing' || !d) return;
-    const W = S.WEAPONS[p.w];
-    const now = Date.now();
-    if (now - p.lastShot < W.cd * 0.85) return;
-    p.lastShot = now;
-    if (p.ammo > 0) { p.ammo--; }
-    const usedW = p.w;
-    if (p.ammo === 0) { p.w = 'tabanca'; p.ammo = -1; }
-
+    if (!room || !p || !d) return;
     let x = num(d.x, p.x), y = num(d.y, p.y);
     if (Math.hypot(x - p.x, y - p.y) > 40) { x = p.x; y = p.y; }
-    const as = Array.isArray(d.as) ? d.as.slice(0, W.pellets) : [];
-    const base = num(as[0], p.a);
-    while (as.length < W.pellets) as.push(base);
-    const sx = x, sy = y - S.SHOULDER;
-    const lines = [];
-    const dmgTo = new Map();
-    for (let ang of as) {
-      ang = num(ang, base);
-      const ox = sx + Math.cos(ang) * 9, oy = sy + Math.sin(ang) * 9;
-      const hit = S.rayCast(ox, oy, ang, W.range, targetsFor(room, p.id));
-      lines.push([Math.round(ox), Math.round(oy), Math.round(hit.x), Math.round(hit.y), hit.kind]);
-      if (hit.kind === 'p') {
-        const e = dmgTo.get(hit.t.id) || { dmg: 0, kx: 0 };
-        e.dmg += W.dmg; e.kx += Math.cos(ang) * W.kb;
-        dmgTo.set(hit.t.id, e);
-      } else if (hit.kind === 'b') {
-        explode(room, hit.t.b, p.id);
-      }
-    }
-    fx(room, { t: 'shot', id: p.id, w: usedW, lines });
-    for (const [id, e] of dmgTo) {
-      const v = room.players.get(id);
-      if (v) damage(room, v, e.dmg, p.id, usedW, e.kx, -40);
-    }
+    fire(room, p, Array.isArray(d.as) ? d.as : [], x, y);
   });
 
   socket.on('sword', () => {
     const room = roomOf(), p = me();
-    if (!room || !p || !p.alive || room.phase !== 'playing') return;
-    const now = Date.now();
-    if (now - p.lastSword < S.SWORD.cd * 0.85) return;
-    p.lastSword = now;
-    fx(room, { t: 'slash', id: p.id, f: p.f });
-    for (const v of room.players.values()) {
-      if (!v.alive || v.id === p.id) continue;
-      const dx = (v.x - p.x) * p.f;
-      if (dx > -4 && dx < S.SWORD.reach + 6 && Math.abs(v.y - p.y) < 20) {
-        damage(room, v, S.SWORD.dmg, p.id, 'kilic', p.f * S.SWORD.kb, -120);
-      }
-    }
-    for (const b of room.barrels) {
-      if (!b.on) continue;
-      const B = S.BARRELS[b.i];
-      const dx = (B.x - p.x) * p.f;
-      if (dx > -4 && dx < S.SWORD.reach + 6 && Math.abs(B.y - p.y) < 20) explode(room, b, p.id);
-    }
+    if (room && p) swordHit(room, p);
+  });
+
+  socket.on('addBot', () => {
+    const room = roomOf();
+    if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+    addBot(room); sendLobby(room);
+  });
+  socket.on('removeBot', (d) => {
+    const room = roomOf();
+    if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+    const b = room.players.get(d && d.id);
+    if (b && b.bot) { room.players.delete(b.id); sendLobby(room); }
+  });
+  socket.on('botLevel', (d) => {
+    const room = roomOf();
+    if (!room || room.hostId !== socket.id) return;
+    room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1))));
+    sendLobby(room);
   });
 
   socket.on('disconnect', () => {
@@ -310,12 +299,64 @@ io.on('connection', (socket) => {
     const p = room.players.get(socket.id);
     room.players.delete(socket.id);
     if (p) fx(room, { t: 'left', id: socket.id, nick: p.nick });
-    if (room.players.size === 0) { rooms.delete(room.code); return; }
-    if (room.hostId === socket.id) room.hostId = room.players.keys().next().value;
+    const hs = humans(room);
+    if (hs.length === 0) { rooms.delete(room.code); return; }
+    if (room.hostId === socket.id) room.hostId = hs[0].id;
     if (room.phase !== 'lobby' && room.players.size < 2) { room.phase = 'lobby'; room.round = 0; }
     sendLobby(room);
   });
 });
+
+function fire(room, p, asIn, x = p.x, y = p.y) {
+  if (!p.alive || room.phase !== 'playing') return;
+  const W = S.WEAPONS[p.w];
+  const now = Date.now();
+  if (now - p.lastShot < W.cd * 0.85) return;
+  p.lastShot = now;
+  if (p.ammo > 0) p.ammo--;
+  const usedW = p.w;
+  if (p.ammo === 0) { p.w = 'tabanca'; p.ammo = -1; }
+  const as = asIn.slice(0, W.pellets);
+  const base = num(as[0], p.a);
+  while (as.length < W.pellets) as.push(base);
+  const sx = x, sy = y - S.SHOULDER;
+  const lines = [], dmgTo = new Map();
+  for (let ang of as) {
+    ang = num(ang, base);
+    const ox = sx + Math.cos(ang) * 9, oy = sy + Math.sin(ang) * 9;
+    const hit = S.rayCast(ox, oy, ang, W.range, targetsFor(room, p.id));
+    lines.push([Math.round(ox), Math.round(oy), Math.round(hit.x), Math.round(hit.y), hit.kind]);
+    if (hit.kind === 'p') {
+      const e = dmgTo.get(hit.t.id) || { dmg: 0, kx: 0 };
+      e.dmg += W.dmg; e.kx += Math.cos(ang) * W.kb;
+      dmgTo.set(hit.t.id, e);
+    } else if (hit.kind === 'b') explode(room, hit.t.b, p.id);
+  }
+  fx(room, { t: 'shot', id: p.id, w: usedW, lines });
+  for (const [id, e] of dmgTo) {
+    const v = room.players.get(id);
+    if (v) damage(room, v, e.dmg, p.id, usedW, e.kx, -40);
+  }
+}
+
+function swordHit(room, p) {
+  if (!p.alive || room.phase !== 'playing') return;
+  const now = Date.now();
+  if (now - p.lastSword < S.SWORD.cd * 0.85) return;
+  p.lastSword = now;
+  fx(room, { t: 'slash', id: p.id, f: p.f });
+  for (const v of room.players.values()) {
+    if (!v.alive || v.id === p.id) continue;
+    const dx = (v.x - p.x) * p.f;
+    if (dx > -4 && dx < S.SWORD.reach + 6 && Math.abs(v.y - p.y) < 20) damage(room, v, S.SWORD.dmg, p.id, 'kilic', p.f * S.SWORD.kb, -120);
+  }
+  for (const b of room.barrels) {
+    if (!b.on) continue;
+    const B = S.BARRELS[b.i], dx = (B.x - p.x) * p.f;
+    if (dx > -4 && dx < S.SWORD.reach + 6 && Math.abs(B.y - p.y) < 20) explode(room, b, p.id);
+  }
+}
+const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Kum Fırtınası çalışıyor: http://localhost:' + PORT));

@@ -318,10 +318,11 @@
     $('joinInfo').hidden = !inviteCode;
     $('joinInfo').textContent = inviteCode ? inviteCode + ' odasına davet edildin' : '';
     $('btnNew').hidden = !inviteCode;
+    $('btnSolo').hidden = !!inviteCode;
   }
   setMenuMode();
   $('btnNew').onclick = () => { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenuMode(); };
-  function go() {
+  function go(solo) {
     audio();
     const nick = nickIn.value.trim();
     if (!nick) { $('err').textContent = 'Önce bir nick yaz.'; nickIn.focus(); return; }
@@ -336,11 +337,15 @@
       $('err').textContent = '';
       myId = r.id; roomCode = r.code;
       history.replaceState(null, '', '?oda=' + r.code);
+      if (solo === true) { tryFull(); for (let i = 0; i < 3; i++) socket.emit('addBot'); socket.emit('start'); }
     };
     if (inviteCode) socket.emit('join', { code: inviteCode, nick }, done);
     else socket.emit('create', { nick }, done);
   }
-  $('btnGo').onclick = go;
+  $('btnGo').onclick = () => go(false);
+  $('btnSolo').onclick = () => go(true);
+  $('btnBot').onclick = () => socket.emit('addBot');
+  $('btnLevel').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
   nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 
   const inviteUrl = () => location.origin + '/?oda=' + roomCode;
@@ -393,8 +398,14 @@
       const row = document.createElement('div'); row.className = 'pl';
       const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = p.color;
       const name = document.createElement('span'); name.style.color = p.color;
-      name.textContent = p.nick + (p.id === myId ? ' (sen)' : '') + (p.id === lobby.hostId ? ' 👑' : '');
-      row.append(dot, name); list.append(row);
+      name.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.id === myId ? ' (sen)' : '') + (p.id === lobby.hostId ? ' 👑' : '');
+      row.append(dot, name);
+      if (p.bot && lobby.hostId === myId) {
+        const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Botu çıkar';
+        x.onclick = () => socket.emit('removeBot', { id: p.id });
+        row.append(x);
+      }
+      list.append(row);
     }
     for (let i = lobby.players.length; i < S.MAX_PLAYERS; i++) {
       const row = document.createElement('div'); row.className = 'pl'; row.style.opacity = '.35'; row.textContent = '— boş —'; list.append(row);
@@ -402,8 +413,11 @@
     const host = lobby.hostId === myId, n = lobby.players.length;
     $('btnStart').hidden = !host;
     $('btnStart').disabled = n < 2;
-    $('btnStart').textContent = n < 2 ? 'En az 2 kişi lazım' : 'Başlat (' + n + ' kişi)';
-    $('waitMsg').textContent = host ? 'Linki arkadaşlarına at, gelince Başlat\'a bas.' : 'Oda sahibinin başlatması bekleniyor…';
+    $('btnStart').textContent = n < 2 ? 'En az 2 kişi lazım (bot da olur)' : 'Başlat (' + n + ' kişi)';
+    $('botCtl').hidden = !host;
+    $('btnBot').hidden = n >= S.MAX_PLAYERS;
+    $('btnLevel').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
+    $('waitMsg').textContent = host ? 'Linki arkadaşlarına at ya da bot ekle, sonra Başlat\'a bas.' : 'Oda sahibinin başlatması bekleniyor…';
   }
 
   // ================= AĞ =================
