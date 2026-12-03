@@ -77,7 +77,7 @@ function startRound(room) {
   const now = Date.now();
   room.pickups.forEach((pk) => { pk.on = true; pk.back = 0; pk.cur = pk.k === 'rastgele' ? randomWeapon() : pk.k; });
   room.barrels.forEach((b) => { b.on = true; });
-  room.storm = { on: false, until: 0, next: now + (process.env.STORM_SOON ? 5000 : 23000 + Math.random() * 15000) };
+  room.storm = { on: false, until: 0, next: now + (process.env.STORM_SOON ? 14000 : 23000 + Math.random() * 15000) };
   const order = S.SPAWNS.map((s, i) => i).sort(() => Math.random() - 0.5);
   const spawns = {};
   let i = 0;

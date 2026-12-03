@@ -812,7 +812,7 @@
     // kum fırtınası: görüş daralır
     if (stormK > 0.01 && inGame) {
       sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W, H);
-      sg.fillStyle = 'rgba(190,112,62,' + (0.86 * stormK).toFixed(2) + ')'; sg.fillRect(0, 0, W, H);
+      sg.fillStyle = 'rgba(190,112,62,' + ((me.alive ? 0.86 : 0.4) * stormK).toFixed(2) + ')'; sg.fillRect(0, 0, W, H);
       if (me.alive) {
         sg.globalCompositeOperation = 'destination-out';
         const g = sg.createRadialGradient(me.x, me.y - 10, 30, me.x, me.y - 10, 95);
@@ -845,7 +845,7 @@
       const isMe = p.id === myId, alive = isMe ? me.alive : p.alive;
       if (!alive) continue;
       const x = isMe ? me.x : p.rx, y = isMe ? me.y : p.ry;
-      if (!isMe && stormK > 0.4 && (!me.alive || Math.hypot(x - me.x, y - me.y) > 80)) continue; // fırtınada saklanır
+      if (!isMe && stormK > 0.4 && me.alive && Math.hypot(x - me.x, y - me.y) > 80) continue; // fırtınada saklanır
       txt(p.nick, X(x), Y(y - 30), fs * 0.85, p.color);
     }
     // sol üst: can + silah
