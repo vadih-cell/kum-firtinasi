@@ -8,9 +8,17 @@ const crypto = require('crypto');
 
 // Admin: sadece gizli admin linkini bilen bot ekleyebilir. Repoda anahtarın kendisi değil, özeti durur.
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
-const ADMIN_HASH = process.env.ADMIN_KEY ? sha(process.env.ADMIN_KEY) : 'f377693f4233ad43721d13725e8b838534651d154d05b7938e88fb39bb3e277d';
-const isAdminKey = (k) => typeof k === 'string' && k.length > 0 && k.length < 100 &&
-  crypto.timingSafeEqual(Buffer.from(sha(k)), Buffer.from(ADMIN_HASH));
+// Her admin linkinin anahtarı ayrı; biri sızarsa sadece o silinir.
+const ADMIN_HASHES = [
+  'f377693f4233ad43721d13725e8b838534651d154d05b7938e88fb39bb3e277d', // 1. admin linki
+  '2bcbdf41e8bc7493398f3e79018ae7ee4e18362b23a6db2e83789a75a8bb3941', // 2. admin linki
+];
+if (process.env.ADMIN_KEY) ADMIN_HASHES.push(sha(process.env.ADMIN_KEY));
+const isAdminKey = (k) => {
+  if (typeof k !== 'string' || !k.length || k.length > 100) return false;
+  const hk = Buffer.from(sha(k));
+  return ADMIN_HASHES.some((h) => crypto.timingSafeEqual(hk, Buffer.from(h)));
+};
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 })); // güncellemeler hemen görünsün
