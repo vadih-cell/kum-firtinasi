@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2e1640">
+<meta property="og:title" content="Kum Fırtınası">
+<meta property="og:description" content="Çölde 2-5 kişilik kapışma. Linke tıkla, nickini yaz, savaşa katıl!">
+<title>Kum Fırtınası</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #1d1030; overflow: hidden; color: #fff4dc;
+    font-family: 'Pixelify Sans', ui-monospace, monospace; user-select: none; -webkit-user-select: none;
+    overscroll-behavior: none; touch-action: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #game { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  #ui { position: absolute; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; padding: 20px; z-index: 10; overflow-y: auto; touch-action: pan-y; }
+  .screen[hidden], [hidden] { display: none !important; }
+  .panel { background: rgba(29, 16, 48, .82); border: 3px solid #f6a34a; box-shadow: 0 0 0 3px #1d1030, 6px 6px 0 rgba(0,0,0,.4);
+    padding: 18px 20px; width: min(360px, 92vw); display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  h1 { margin: 0; font-size: clamp(34px, 9vw, 56px); letter-spacing: 2px; color: #ffd27a; text-align: center;
+    text-shadow: 3px 3px 0 #972e4f, 6px 6px 0 #1d1030; line-height: 1; }
+  .sub { margin: 0 0 4px; text-align: center; color: #ffc89a; }
+  input { font: inherit; font-size: 20px; padding: 10px 12px; border: 3px solid #1d1030; background: #fff4dc; color: #2a1226;
+    outline: none; width: 100%; user-select: text; -webkit-user-select: text; }
+  input:focus { border-color: #ef7d3a; }
+  button { font: inherit; font-weight: 700; font-size: 20px; padding: 10px 14px; border: 3px solid #1d1030; cursor: pointer;
+    background: #ef7d3a; color: #1d1030; box-shadow: 0 4px 0 #972e4f; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #972e4f; }
+  button.wa { background: #3ccf6a; box-shadow: 0 4px 0 #1d7a3a; }
+  button.alt { background: #f6d9a8; box-shadow: 0 4px 0 #a8693f; }
+  .err { color: #ff8a7a; min-height: 1em; text-align: center; }
+  .code { font-size: 30px; text-align: center; letter-spacing: 6px; color: #ffd27a; }
+  .plist { display: flex; flex-direction: column; gap: 6px; }
+  .pl { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,.07); font-size: 20px; }
+  .dot { width: 14px; height: 14px; border: 2px solid #1d1030; }
+  .muted { color: #c9a98a; text-align: center; font-size: 15px; margin: 0; }
+  .help { font-size: 14px; color: #e8cfae; text-align: center; line-height: 1.35; }
+  #hud { position: fixed; top: 6px; right: 8px; z-index: 6; display: flex; gap: 6px; }
+  #hud button { font-size: 14px; padding: 4px 8px; box-shadow: 0 2px 0 #972e4f; opacity: .85; }
+  #touch { position: fixed; inset: 0; z-index: 5; touch-action: none; }
+  .tbtn { position: absolute; border-radius: 50%; border: 3px solid rgba(255,244,220,.55); background: rgba(29,16,48,.35);
+    color: #fff4dc; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; touch-action: none; }
+  .tbtn.on { background: rgba(239,125,58,.6); }
+  #endPanel { position: fixed; left: 50%; bottom: 10%; transform: translateX(-50%); z-index: 8; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  #rotate { position: fixed; inset: 0; z-index: 20; background: #1d1030; display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 14px; font-size: 24px; text-align: center; padding: 30px; }
+  #rotate .ph { width: 44px; height: 72px; border: 4px solid #ffd27a; border-radius: 8px; animation: rot 1.6s infinite; }
+  @keyframes rot { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(90deg) } }
+  body.ingame.touch #rotate.need { display: flex; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="game" width="480" height="270"></canvas><canvas id="ui"></canvas></div>
+
+<div id="menu" class="screen">
+  <h1>KUM<br>FIRTINASI</h1>
+  <p class="sub">Çölde 2-5 kişilik kapışma</p>
+  <div class="panel">
+    <div id="joinInfo" class="muted" hidden></div>
+    <input id="nick" maxlength="12" placeholder="Nickin" autocomplete="off" enterkeyhint="go">
+    <button id="btnGo">Oda Kur</button>
+    <button id="btnNew" class="alt" hidden>Yeni oda kur</button>
+    <div id="err" class="err"></div>
+  </div>
+</div>
+
+<div id="lobby" class="screen" hidden>
+  <div class="panel">
+    <p class="muted">Oda kodu</p>
+    <div id="code" class="code"></div>
+    <div id="plist" class="plist"></div>
+    <button id="btnShare" class="wa">WhatsApp'tan Davet Et</button>
+    <button id="btnCopy" class="alt">Linki Kopyala</button>
+    <button id="btnStart">Başlat</button>
+    <p id="waitMsg" class="muted"></p>
+    <div class="help">
+      <b>Telefon:</b> sol parmak koş (yukarı it = zıpla, aşağı = in) · sağ parmak nişan al ve ateş et · ⚔ kılıç<br>
+      <b>Bilgisayar:</b> A/D koş · W/Boşluk zıpla · S in · fare nişan + tık ateş · F veya sağ tık kılıç<br>
+      Son ayakta kalan turu alır. 3 turu alan kazanır.
+    </div>
+  </div>
+</div>
+
+<div id="touch" hidden>
+  <div id="bSword" class="tbtn">⚔</div>
+  <div id="bJump" class="tbtn">ZIPLA</div>
+</div>
+<div id="hud" hidden><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
+<div id="endPanel" hidden><button id="btnRematch">Rövanş</button><p id="endMsg" class="muted"></p></div>
+<div id="rotate"><div class="ph"></div>Telefonu yan çevir</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="shared.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
