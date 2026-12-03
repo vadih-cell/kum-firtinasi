@@ -238,7 +238,7 @@
   $('btnGo').onclick = () => go(false); $('btnSolo').onclick = () => go(true);
   $('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(false); });
   const inviteUrl = () => location.origin + '/bunker/?oda=' + roomCode;
-  $('btnShare').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent("Bedouin Bunker'da kapışalım! Arap İsyanı mı Osmanlı mı? 🏜️⚔️ " + inviteUrl()), '_blank');
+  $('btnShare').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent("Bedouin Bunker'da kapışalım! Bedouins mi Zabitans mı? 🏜️⚔️ " + inviteUrl()), '_blank');
   $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(inviteUrl()); $('btnCopy').textContent = 'Kopyalandı ✓'; } catch (e) { window.prompt('Linki kopyala:', inviteUrl()); } setTimeout(() => ($('btnCopy').textContent = 'Linki Kopyala'), 1500); };
   $('btnStart').onclick = () => { audio(); tryFull(); socket.emit('start'); };
   $('btnRematch').onclick = () => socket.emit('start');

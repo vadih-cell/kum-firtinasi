@@ -96,7 +96,7 @@
     tufek: { name: 'Tüfek', models: ['Lee-Enfield', 'Osmanlı Mauser'], dmg: 80, cd: 1350, range: 30, spread: 0.006, speed: 0.92 },
     kilic: { name: 'Kılıç', models: ['Arap kılıcı', 'Osmanlı kılıcı'], dmg: 60, cd: 600, range: 1.35, spread: 0, speed: 1.12 },
   };
-  const TEAMS = { A: { name: 'Arap İsyanı', color: '#e0523e' }, B: { name: 'Osmanlı', color: '#4fb35a' } };
+  const TEAMS = { A: { name: 'Bedouins', color: '#e0523e' }, B: { name: 'Zabitans', color: '#4fb35a' } };
   const CHARS = {
     lawrence: { name: 'Lawrence', team: 'A', unique: true },
     kuscubasi: { name: 'Kuşçubaşı', team: 'B', unique: true },
