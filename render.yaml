@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: kum-firtinasi
+    name: bedouin-storm
     runtime: node
     plan: free
     region: frankfurt
