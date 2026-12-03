@@ -383,31 +383,38 @@
   addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
   addEventListener('mousemove', (e) => { if (document.pointerLockElement === view) turnAcc += e.movementX * 0.0032; });
 
-  // hayalet joystick (sol) + bakış (sağ) + ateş tuşu
-  const touchEl = $('touch'), bFire = $('bFire');
-  const stick = { L: null, R: null }; let fireTouch = null;
+  // hayalet joystick (sol) · her yerde kaydır = dön · sağ yarıya dokun = ateş (tuş yok)
+  const touchEl = $('touch');
+  const stick = { L: null }; const looks = new Map(); let tapFireAt = -1e9;
   const STICK_R = 52;
-  function layoutFire() { const s = Math.round(clamp(Math.min(innerWidth, innerHeight) * 0.22, 64, 100)); Object.assign(bFire.style, { width: s + 'px', height: s + 'px', right: '18px', bottom: '18px', fontSize: Math.round(s * 0.22) + 'px' }); }
   touchEl.addEventListener('touchstart', (e) => {
     e.preventDefault(); audio(); tryFull();
+    const now = performance.now();
     for (const t of e.changedTouches) {
-      if (t.target === bFire) { fireTouch = t.identifier; firing = true; bFire.classList.add('on'); continue; }
-      const k = t.clientX < innerWidth * 0.45 ? 'L' : 'R';
-      if (!stick[k]) stick[k] = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, lx: t.clientX };
+      if (!stick.L && t.clientX < innerWidth * 0.45) { stick.L = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY }; continue; }
+      looks.set(t.identifier, { x0: t.clientX, y0: t.clientY, lx: t.clientX, t0: now, moved: 0, fire: t.clientX >= innerWidth * 0.5 });
     }
   }, { passive: false });
   touchEl.addEventListener('touchmove', (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) {
-      for (const k of ['L', 'R']) {
-        const s = stick[k]; if (!s || s.id !== t.identifier) continue;
-        if (k === 'R') { turnAcc += (t.clientX - s.lx) * 0.009; s.lx = t.clientX; }
-        s.x = t.clientX; s.y = t.clientY;
-        if (k === 'L') { const dx = s.x - s.x0, dy = s.y - s.y0, d = Math.hypot(dx, dy), max = STICK_R * 1.6; if (d > max) { s.x0 = s.x - dx / d * max; s.y0 = s.y - dy / d * max; } }
-      }
+      const lk = looks.get(t.identifier);
+      if (lk) { turnAcc += (t.clientX - lk.lx) * 0.009; lk.lx = t.clientX; lk.moved = Math.max(lk.moved, Math.hypot(t.clientX - lk.x0, t.clientY - lk.y0)); continue; }
+      const s = stick.L; if (!s || s.id !== t.identifier) continue;
+      s.x = t.clientX; s.y = t.clientY;
+      const dx = s.x - s.x0, dy = s.y - s.y0, d = Math.hypot(dx, dy), max = STICK_R * 1.6;
+      if (d > max) { s.x0 = s.x - dx / d * max; s.y0 = s.y - dy / d * max; }
     }
   }, { passive: false });
-  const endT = (e) => { e.preventDefault(); for (const t of e.changedTouches) { if (t.identifier === fireTouch) { fireTouch = null; firing = false; bFire.classList.remove('on'); } for (const k of ['L', 'R']) if (stick[k] && stick[k].id === t.identifier) stick[k] = null; } };
+  const endT = (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    for (const t of e.changedTouches) {
+      const lk = looks.get(t.identifier);
+      if (lk) { if (lk.fire && lk.moved < 14 && now - lk.t0 < 320) tapFireAt = now; looks.delete(t.identifier); }
+      if (stick.L && stick.L.id === t.identifier) stick.L = null;
+    }
+  };
   touchEl.addEventListener('touchend', endT, { passive: false }); touchEl.addEventListener('touchcancel', endT, { passive: false });
 
   // ============ GÜNCELLEME ============
@@ -435,8 +442,9 @@
       BB.move(me, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp);
       me.bob += dt * (me.running ? 13 : 9);
     }
-    if (firing && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
-      me.lastAtk = now; me.atkT = now;
+    const tap = now - tapFireAt < 260;
+    if ((firing || tap) && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
+      me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
       socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000 });
       const pw = (myP() || {}).w || 'tufek';
       (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380);
@@ -682,7 +690,7 @@
         g.fillStyle = run ? 'rgba(243,199,107,.7)' : 'rgba(246,231,200,.45)'; g.beginPath(); g.arc((L.x - offX) * dpr, (L.y - offY) * dpr, 22 * dpr, 0, 7); g.fill();
         if (run) txt('KOŞ', (L.x0 - offX) * dpr, (L.y0 - offY - STICK_R - 12) * dpr, fs * 0.8, '#f3c76b');
       }
-      if (phase === 'countdown' && round === 1) txt('Sol: yürü (sonuna kadar it = koş) · Sağ: kaydırıp dön · ATEŞ', cx, ui.height * 0.85, fs * 0.8, '#f6e7c8');
+      if (phase === 'countdown' && round === 1) txt('Sol: yürü (sonuna kadar it = koş) · Kaydır: dön · Sağ yarıya dokun: ateş', cx, ui.height * 0.85, fs * 0.8, '#f6e7c8');
     } else if (document.pointerLockElement !== view && me.alive) txt('Fareyle nişan için ekrana tıkla', cx, ui.height * 0.85, fs * 0.8, '#f6e7c8');
   }
 
@@ -694,7 +702,7 @@
     view.style.width = cw + 'px'; view.style.height = ch + 'px';
     Object.assign(ui.style, { width: cw + 'px', height: ch + 'px', left: offX + 'px', top: offY + 'px' });
     ui.width = Math.round(cw * dpr); ui.height = Math.round(ch * dpr);
-    layoutFire(); $('rotate').classList.toggle('need', innerHeight > innerWidth);
+    $('rotate').classList.toggle('need', innerHeight > innerWidth);
   }
   addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 200)); resize();
 
