@@ -4,6 +4,13 @@ const express = require('express');
 const { Server } = require('socket.io');
 const S = require('./public/shared.js');
 const BOTS = require('./bots.js');
+const crypto = require('crypto');
+
+// Admin: sadece gizli admin linkini bilen bot ekleyebilir. Repoda anahtarın kendisi değil, özeti durur.
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+const ADMIN_HASH = process.env.ADMIN_KEY ? sha(process.env.ADMIN_KEY) : 'f377693f4233ad43721d13725e8b838534651d154d05b7938e88fb39bb3e277d';
+const isAdminKey = (k) => typeof k === 'string' && k.length > 0 && k.length < 100 &&
+  crypto.timingSafeEqual(Buffer.from(sha(k)), Buffer.from(ADMIN_HASH));
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 })); // güncellemeler hemen görünsün
@@ -41,7 +48,7 @@ function makeRoom() {
 
 function lobbyInfo(room) {
   return {
-    code: room.code, phase: room.phase, hostId: room.hostId, botLevel: room.botLevel,
+    code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel,
     players: [...room.players.values()].map((p) => ({ id: p.id, nick: p.nick, color: p.color, score: p.score, bot: !!p.bot })),
   };
 }
@@ -227,7 +234,8 @@ io.on('connection', (socket) => {
     if (typeof cb !== 'function' || socket.data.room) return;
     const room = makeRoom();
     addPlayer(room, socket, d && d.nick);
-    cb({ ok: true, id: socket.id, code: room.code });
+    room.adminId = isAdminKey(d && d.admin) ? socket.id : null;
+    cb({ ok: true, id: socket.id, code: room.code, admin: !!room.adminId });
     sendLobby(room);
   });
 
@@ -277,18 +285,18 @@ io.on('connection', (socket) => {
 
   socket.on('addBot', () => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+    if (!room || room.adminId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
     addBot(room); sendLobby(room);
   });
   socket.on('removeBot', (d) => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+    if (!room || room.adminId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
     const b = room.players.get(d && d.id);
     if (b && b.bot) { room.players.delete(b.id); sendLobby(room); }
   });
   socket.on('botLevel', (d) => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id) return;
+    if (!room || room.adminId !== socket.id) return;
     room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1))));
     sendLobby(room);
   });
@@ -299,6 +307,10 @@ io.on('connection', (socket) => {
     const p = room.players.get(socket.id);
     room.players.delete(socket.id);
     if (p) fx(room, { t: 'left', id: socket.id, nick: p.nick });
+    if (room.adminId === socket.id) { // admin çıkınca botlar da gider
+      room.adminId = null;
+      for (const b of [...room.players.values()]) if (b.bot) room.players.delete(b.id);
+    }
     const hs = humans(room);
     if (hs.length === 0) { rooms.delete(room.code); return; }
     if (room.hostId === socket.id) room.hostId = hs[0].id;
