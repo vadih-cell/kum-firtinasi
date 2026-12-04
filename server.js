@@ -37,8 +37,8 @@ function newCode() {
   return c;
 }
 
-function makeRoom() {
-  const code = newCode();
+function makeRoom(fixed) {
+  const code = fixed || newCode();
   const room = {
     code, hostId: null, players: new Map(), phase: 'lobby', phaseEnd: 0, round: 0, winnerId: null,
     botLevel: 0,
@@ -49,10 +49,21 @@ function makeRoom() {
   rooms.set(code, room);
   return room;
 }
+// Her zaman açık online oda
+const ONLINE = 'ONLINE';
+function onlineRoom() { let r = rooms.get(ONLINE); if (!r) { r = makeRoom(ONLINE); r.persistent = true; } return r; }
+onlineRoom();
+const sameName = (a, b) => a.toLocaleLowerCase('tr') === b.toLocaleLowerCase('tr');
+const NAME_TAKEN = 'Bu isim şu an odada kullanılıyor, başka bir isim seç.';
+function resetToLobby(room) {
+  room.phase = 'lobby'; room.round = 0; room.autoAt = 0; room.backAt = 0; room.storm.on = false;
+  for (const p of room.players.values()) { p.alive = false; p.inRound = false; p.score = 0; }
+}
 
 function lobbyInfo(room) {
   return {
     code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel,
+    online: !!room.persistent, autoLeft: room.autoAt ? Math.max(0, room.autoAt - Date.now()) : null, backLeft: room.backAt ? Math.max(0, room.backAt - Date.now()) : null,
     players: [...room.players.values()].map((p) => ({ id: p.id, nick: p.nick, color: p.color, score: p.score, bot: !!p.bot })),
   };
 }
@@ -89,6 +100,7 @@ function randomWeapon() {
 }
 
 function startMatch(room) {
+  room.autoAt = 0; room.backAt = 0;
   for (const p of room.players.values()) p.score = 0;
   room.round = 0;
   room.winnerId = null;
@@ -168,6 +180,18 @@ function targetsFor(room, exceptId) {
 function tick() {
   const now = Date.now();
   for (const room of rooms.values()) {
+    if (room.persistent) {
+      if (room.phase === 'lobby') {
+        if (humans(room).length >= 1 && room.players.size >= 2) {
+          if (!room.autoAt) { room.autoAt = now + 15000; sendLobby(room); }
+          else if (now >= room.autoAt) { room.autoAt = 0; startMatch(room); }
+          else if (now - (room.ping || 0) > 1000) { room.ping = now; sendLobby(room); }
+        } else if (room.autoAt) { room.autoAt = 0; sendLobby(room); }
+      } else if (room.phase === 'matchEnd') {
+        if (!room.backAt) { room.backAt = now + 9000; sendLobby(room); }
+        else if (now >= room.backAt) { resetToLobby(room); sendLobby(room); }
+      }
+    }
     if (room.phase === 'lobby') continue;
     if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
     if (room.phase !== 'matchEnd') for (const p of room.players.values()) if (p.bot && p.alive) BOTS.think(room, p, 0.05, now, BOT_ACT);
@@ -236,26 +260,27 @@ io.on('connection', (socket) => {
 
   socket.on('create', (d, cb) => {
     if (typeof cb !== 'function' || socket.data.room) return;
-    if (!isAdminNick(d && d.nick)) return cb({ err: CLOSED });
-    const room = makeRoom();
-    addPlayer(room, socket, ADMIN_NAME);
+    const room = makeRoom(); // botlarla oynamak için özel oda; kuran kişi yönetir
+    room.solo = true;
+    addPlayer(room, socket, isAdminNick(d && d.nick) ? ADMIN_NAME : publicNick(d && d.nick));
     room.adminId = socket.id;
-    cb({ ok: true, id: socket.id, code: room.code, admin: true });
+    cb({ ok: true, id: socket.id, code: room.code, admin: true, solo: true });
     sendLobby(room);
   });
 
   socket.on('join', (d, cb) => {
     if (typeof cb !== 'function' || socket.data.room) return;
     const code = String((d && d.code) || '').toUpperCase().slice(0, 8);
-    const room = rooms.get(code);
-    if (!room) return cb({ err: 'Oda bulunamadı. Yeni oda kurabilirsin.' });
+    const room = code === ONLINE ? onlineRoom() : rooms.get(code);
+    if (!room || room.solo) return cb({ err: 'Oda bulunamadı.' });
+    const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick);
+    if ([...room.players.values()].some((p) => sameName(p.nick, nick))) return cb({ err: NAME_TAKEN, name: true });
     if (room.players.size >= S.MAX_PLAYERS) {
       const b = [...room.players.values()].reverse().find((p) => p.bot);
       if (b && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(b.id);
       else return cb({ err: 'Oda dolu (en fazla 5 kişi).' });
     }
-    const admin = isAdminNick(d && d.nick);
-    addPlayer(room, socket, admin ? ADMIN_NAME : publicNick(d && d.nick));
+    addPlayer(room, socket, nick);
     if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
     cb({ ok: true, id: socket.id, code: room.code, phase: room.phase, round: room.round, admin });
     sendLobby(room);
@@ -264,8 +289,7 @@ io.on('connection', (socket) => {
   socket.on('toLobby', () => {
     const room = roomOf();
     if (!room || room.adminId !== socket.id || room.phase === 'lobby') return;
-    room.phase = 'lobby'; room.round = 0; room.storm.on = false;
-    for (const p of room.players.values()) { p.alive = false; p.inRound = false; p.score = 0; }
+    resetToLobby(room);
     sendLobby(room);
   });
 
@@ -327,7 +351,10 @@ io.on('connection', (socket) => {
       for (const b of [...room.players.values()]) if (b.bot) room.players.delete(b.id);
     }
     const hs = humans(room);
-    if (hs.length === 0) { rooms.delete(room.code); return; }
+    if (hs.length === 0) {
+      if (room.persistent) { for (const b of [...room.players.values()]) room.players.delete(b.id); resetToLobby(room); room.hostId = null; return; }
+      rooms.delete(room.code); return;
+    }
     if (room.hostId === socket.id) room.hostId = hs[0].id;
     if (room.phase !== 'lobby' && room.players.size < 2) { room.phase = 'lobby'; room.round = 0; }
     sendLobby(room);

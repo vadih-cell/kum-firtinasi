@@ -309,52 +309,39 @@
   const colorOf = (id) => (players.get(id) || {}).color || '#fff';
 
   // ================= MENÜ / LOBİ =================
-  const params = new URLSearchParams(location.search);
-  let inviteCode = (params.get('oda') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-  // Admin linki artık yok: Keserci şifre nickiyle girer. Eski kayıtları temizle.
-  let adminKey = null; try { localStorage.removeItem('kf_admin'); } catch (e) {}
-  if (params.has('admin')) { params.delete('admin'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); }
   const nickIn = $('nick');
+  // ================= MENÜ: önce isim, sonra Online / Botlarla =================
+  try { localStorage.removeItem('kf_admin'); } catch (e) {}
+  if (location.search) history.replaceState(null, '', location.pathname); // tek link: eski davet/admin parametrelerini sil
   nickIn.value = store.get('kf_nick') || '';
-  function setMenuMode() {
-    $('btnGo').textContent = inviteCode ? 'Odaya Katıl' : 'Oda Kur';
-    $('joinInfo').hidden = !inviteCode;
-    $('joinInfo').textContent = inviteCode ? inviteCode + ' odasına davet edildin' : '';
-    $('btnNew').hidden = !inviteCode;
-    $('btnSolo').hidden = !!inviteCode;
+  const step = (n) => { $('step1').hidden = n !== 1; $('step2').hidden = n !== 2; $('err').textContent = ''; };
+  function next() {
+    audio();
+    const nick = nickIn.value.trim();
+    if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; nickIn.focus(); return; }
+    store.set('kf_nick', nick); nickIn.blur(); step(2);
   }
-  setMenuMode();
-  $('btnNew').onclick = () => { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenuMode(); };
   function go(solo) {
     audio();
     const nick = nickIn.value.trim();
-    if (!nick) { $('err').textContent = 'Önce bir nick yaz.'; nickIn.focus(); return; }
-    store.set('kf_nick', nick);
     $('err').textContent = 'Bağlanıyor…';
     const done = (r) => {
-      if (!r || r.err) {
-        $('err').textContent = (r && r.err) || 'Bağlanamadı, tekrar dene.';
-        if (r && r.err && r.err.startsWith('Oda bulunamadı')) { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenuMode(); }
-        return;
-      }
-      $('err').textContent = '';
-      myId = r.id; roomCode = r.code;
-      history.replaceState(null, '', '?oda=' + r.code);
-      if (solo === true && !r.admin) { $('err').textContent = 'Botlarla oynamak sadece Keserci için.'; return; }
-      if (solo === true) { tryFull(); for (let i = 0; i < 3; i++) socket.emit('addBot'); socket.emit('start'); }
+      if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
+      $('err').textContent = ''; myId = r.id; roomCode = r.code;
+      if (solo) { tryFull(); for (let i = 0; i < 3; i++) socket.emit('addBot'); socket.emit('start'); }
     };
-    if (inviteCode) socket.emit('join', { code: inviteCode, nick }, done);
-    else socket.emit('create', { nick }, done);
+    if (solo) socket.emit('create', { nick }, done); else socket.emit('join', { code: 'ONLINE', nick }, done);
   }
-  $('btnGo').onclick = () => go(false);
-  $('btnSolo').onclick = () => go(true);
+  $('btnNext').onclick = next; $('btnBack').onclick = () => step(1);
+  $('btnOnline').onclick = () => go(false); $('btnSolo').onclick = () => go(true);
+  nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') next(); });
+  const inviteUrl = () => location.origin + location.pathname;
+  const SHARE_TEXT = "Bedouin Storm'da kapışalım! 🏜️⚔️ Linke tıkla, ismini yaz, Online Odaya Katıl: ";
   $('btnBot').onclick = () => socket.emit('addBot');
   $('btnLevel').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
-  nickIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 
-  const inviteUrl = () => location.origin + '/?oda=' + roomCode;
   $('btnShare').onclick = () => {
-    const text = "Bedouin Storm'da kapışalım! 🏜️⚔️ Tıkla, nickini yaz, gel: " + inviteUrl();
+    const text = SHARE_TEXT + inviteUrl();
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
   };
   $('btnCopy').onclick = async () => {
@@ -420,12 +407,13 @@
     const host = lobby && lobby.adminId === myId;
     $('endPanel').hidden = !(inGame && phase === 'matchEnd');
     $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
-    $('endMsg').textContent = host ? '' : 'Keserci\'nin rövanşı başlatması bekleniyor…';
+    const back = lobby && lobby.backLeft != null ? Math.max(1, Math.ceil(lobby.backLeft / 1000)) : null;
+    $('endMsg').textContent = host ? '' : lobby && lobby.online ? (back ? back + ' sn sonra lobiye dönülüyor, yeni maç başlayacak…' : 'Yeni maç birazdan…') : '';
     checkRotate();
   }
   function renderLobby() {
     if (!lobby) return;
-    $('code').textContent = lobby.code;
+    $('code').textContent = lobby.online ? 'ONLINE ODA' : 'BOTLU ODA';
     const list = $('plist'); list.textContent = '';
     for (const p of lobby.players) {
       const row = document.createElement('div'); row.className = 'pl';
@@ -451,7 +439,10 @@
     $('botCtl').hidden = !admin;
     $('btnBot').hidden = n >= S.MAX_PLAYERS;
     $('btnLevel').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
-    $('waitMsg').textContent = admin ? '🛡️ Keserci: linki at ya da bot ekle, sonra Başlat\'a bas.' : 'Keserci\'nin başlatması bekleniyor…';
+    const secs = lobby.autoLeft != null ? Math.max(1, Math.ceil(lobby.autoLeft / 1000)) : null;
+    $('btnShare').hidden = $('btnCopy').hidden = !lobby.online;
+    $('waitMsg').textContent = !lobby.online ? 'Botları ayarla, sonra Başlat\'a bas.'
+      : (secs ? '⏳ Maç ' + secs + ' sn sonra başlıyor…' : 'En az 2 oyuncu bekleniyor… Linki arkadaşlarına at!') + (admin ? '  (🛡️ Keserci: bot ekleyebilir ya da hemen başlatabilirsin)' : '');
   }
 
   // ================= AĞ =================

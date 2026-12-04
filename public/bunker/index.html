@@ -6,6 +6,13 @@
 <meta name="theme-color" content="#2a1c12">
 <meta property="og:title" content="Bedouin Bunker">
 <meta property="og:description" content="Bedouins ile Zabitans arasında 5'e 5 birinci şahıs çatışma. Linke tıkla, takımını seç!">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bedouin">
 <title>Bedouin Bunker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,6 +48,7 @@
   .team h3 { margin: 0 0 2px; font-size: 17px; text-align: center; }
   .pl { display: flex; align-items: center; gap: 4px; font-size: 15px; background: rgba(255,255,255,.07); padding: 3px 5px; }
   .pl .x { margin-left: auto; background: none; border: none; box-shadow: none; color: #ff8a7a; padding: 0 4px; font-size: 16px; }
+  .stepbox { display: flex; flex-direction: column; gap: 10px; }
   .lbl { font-size: 14px; color: #d9b98a; margin: 2px 0 -4px; }
   .code { font-size: 26px; text-align: center; letter-spacing: 6px; color: #f3c76b; }
   .muted { color: #c9a98a; text-align: center; font-size: 14px; margin: 0; }
@@ -69,19 +77,26 @@
   <h1>BEDOUIN<br>BUNKER</h1>
   <p class="sub">Bedouins ⚔ Zabitans · 5'e 5</p>
   <div class="panel">
-    <div id="joinInfo" class="muted" hidden></div>
-    <input id="nick" maxlength="24" placeholder="Nickin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
-    <button id="btnGo">Oda Kur</button>
-    <button id="btnSolo" class="alt" hidden>Botlarla Hemen Oyna</button>
-    <button id="btnNew" class="alt" hidden>Yeni oda kur</button>
+    <div id="step1" class="stepbox">
+      <input id="nick" maxlength="24" placeholder="İsmin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      <button id="btnNext">Devam →</button>
+    </div>
+    <div id="step2" class="stepbox" hidden>
+      <p class="muted">Nasıl oynamak istersin?</p>
+      <button id="btnOnline">🌐 Online Odaya Katıl</button>
+      <button id="btnSolo" class="alt">🤖 Botlarla Oyna</button>
+      <button id="btnBack" class="alt">← İsmi değiştir</button>
+    </div>
     <div id="err" class="err"></div>
+    <button id="btnInstall" class="alt" hidden>📲 Uygulamayı Yükle</button>
+    <p id="iosHint" class="muted" hidden>iPhone'a yüklemek için: Safari'de Paylaş ⬆️ → "Ana Ekrana Ekle"</p>
     <a class="other" href="/">← Bedouin Storm (yandan görünüş)</a>
   </div>
 </div>
 
 <div id="lobby" class="screen" hidden>
   <div class="panel">
-    <p class="muted">Oda kodu</p>
+    <p class="muted">Oda</p>
     <div id="code" class="code"></div>
     <div class="teams">
       <div class="team" id="teamA" style="border-color:#e0523e"><h3 style="color:#e0523e">Bedouins</h3><div id="listA"></div><button id="joinA" class="alt">Bu takıma geç</button></div>
@@ -120,5 +135,6 @@
 <script src="/socket.io/socket.io.js"></script>
 <script src="bshared.js"></script>
 <script src="bunker.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>
