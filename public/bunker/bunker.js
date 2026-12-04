@@ -637,9 +637,49 @@
     drawUI(now, inGame, cam);
   }
 
-  // Birinci şahıs silah
+  // Birinci şahıs silah: 3B modelden çizilmiş piksel sprite'lar (karakter başına bir şerit, yarım çözünürlük, kenarlarda pay)
+  const FP = { W: 180, H: 110, M: 10, idx: { tabanca: 0, tufek: 1, makineli: 2, tekatim: 3, kilic: 4 },
+    muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4] },
+              B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4] } },
+    img: {} };
+  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=1'; FP.img[k] = im; }
+  function drawWeaponSprite(p, now) {
+    const im = FP.img[lookOf(p)]; if (!im || !im.complete || !im.naturalWidth) return false;
+    const w = p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
+    const bx = me.moving ? Math.sin(me.bob) * 4 : 0, by = me.moving ? Math.abs(Math.cos(me.bob)) * 4 : 0;
+    let fi = FP.idx[w] != null ? FP.idx[w] : 0, dx = 0, dy = 0, flash = 0;
+    if (w === 'kilic') {
+      if (t < 70) fi = 5; else if (t < 190) fi = 6; else if (t < 320) dy = 34 * (1 - (t - 190) / 130);
+    } else if (w === 'makineli') {
+      if (t < 90) { dy = 3 * (1 - t / 90) + Math.random() * 2; dx = (Math.random() - 0.5) * 2; }
+      flash = t < 55 ? 7 : 0;
+    } else if (w === 'tufek') {
+      const cyc = t > 300 && t < 900 ? Math.sin((t - 300) / 600 * Math.PI) : 0;
+      dy = (t < 120 ? 10 * (1 - t / 120) : 0) + cyc * 16; dx = cyc * 6; flash = t < 70 ? 9 : 0;
+    } else if (w === 'tekatim') {
+      const lev = t > 500 && t < 1700 ? Math.sin((t - 500) / 1200 * Math.PI) : 0;
+      dy = (t < 140 ? 12 * (1 - t / 140) : 0) + lev * 20; dx = lev * 8; flash = t < 80 ? 11 : 0;
+    } else {
+      dy = t < 110 ? 8 * (1 - t / 110) : 0; flash = t < 70 ? 7 : 0;
+    }
+    const ox = Math.round(bx + dx) - FP.M * 2, oy = Math.round(by + dy) - FP.M * 2;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(im, fi * FP.W, 0, FP.W, FP.H, ox, oy, FP.W * 2, FP.H * 2);
+    if (flash) {
+      const m = FP.muzzle[team][w] || [95, 57], fx = ox + m[0] * 2, fy = oy + m[1] * 2 - 2;
+      g.fillStyle = '#ffb840'; g.beginPath(); g.arc(fx, fy, flash + 2, 0, 7); g.fill();
+      g.fillStyle = '#fff3a0'; g.beginPath(); g.arc(fx, fy, flash, 0, 7); g.fill();
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(fx, fy, flash * 0.45, 0, 7); g.fill();
+    }
+    if (w === 'kilic' && t > 40 && t < 220) {   // savurma izi
+      const k = (t - 40) / 180; g.strokeStyle = 'rgba(255,255,255,' + (0.5 * (1 - k)).toFixed(2) + ')'; g.lineWidth = 3;
+      g.beginPath(); g.arc(150, 190, 120, -1.25, -1.25 - 1.5 * Math.min(1, k * 1.6), true); g.stroke();
+    }
+    return true;
+  }
   function drawWeapon(now) {
     const p = myP(); if (!p) return;
+    if (drawWeaponSprite(p, now)) return;
     const w = p.w, side = p.team === 'B' ? 1 : 0, L = LOOKS[lookOf(p)];
     const g = vctx, t = now - me.atkT;
     const bx = me.moving ? Math.sin(me.bob) * 4 : 0, by = me.moving ? Math.abs(Math.cos(me.bob)) * 4 : 0;
