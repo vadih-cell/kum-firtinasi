@@ -264,8 +264,8 @@ io.on('connection', (socket) => {
 
   socket.on('toLobby', () => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id || room.phase !== 'matchEnd') return;
-    room.phase = 'lobby'; room.round = 0;
+    if (!room || room.hostId !== socket.id || room.phase === 'lobby') return;
+    room.phase = 'lobby'; room.round = 0; room.storm.on = false;
     for (const p of room.players.values()) { p.alive = false; p.inRound = false; p.score = 0; }
     sendLobby(room);
   });

@@ -386,6 +386,19 @@
     location.href = location.pathname;
   };
   $('btnLobby').onclick = () => socket.emit('toLobby');
+  // 🏠 Lobi (sadece oda sahibi): maçın ortasında bile herkesi lobiye alır, iki kez bas
+  let homeArm = 0;
+  $('btnHome').onclick = () => {
+    const now = performance.now();
+    if (now - homeArm > 2500) {
+      homeArm = now; $('btnHome').textContent = 'Herkes lobiye?';
+      setTimeout(() => { if (performance.now() - homeArm >= 2400) $('btnHome').textContent = '🏠 Lobi'; }, 2500);
+      return;
+    }
+    homeArm = 0; $('btnHome').textContent = '🏠 Lobi';
+    socket.emit('toLobby');
+  };
+
 
   $('btnSound').onclick = () => { muted = !muted; store.set('kf_mute', muted ? '1' : '0'); $('btnSound').textContent = muted ? '🔇' : '🔊'; };
   $('btnSound').textContent = muted ? '🔇' : '🔊';
@@ -413,7 +426,7 @@
     $('hud').hidden = !inGame;
     const host = lobby && lobby.hostId === myId;
     $('endPanel').hidden = !(inGame && phase === 'matchEnd');
-    $('btnRematch').hidden = !host; $('btnLobby').hidden = !host;
+    $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
     $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
     checkRotate();
   }

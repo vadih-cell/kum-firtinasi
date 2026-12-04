@@ -245,7 +245,7 @@ module.exports = function bunker(io, { isAdminKey }) {
     socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
     socket.on('toLobby', () => {
       const room = roomOf();
-      if (!room || room.hostId !== socket.id || room.phase !== 'matchEnd') return;
+      if (!room || room.hostId !== socket.id || room.phase === 'lobby') return;
       room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 };
       for (const p of list(room)) { p.alive = false; p.inRound = false; }
       sendLobby(room);

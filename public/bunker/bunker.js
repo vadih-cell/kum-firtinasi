@@ -257,6 +257,19 @@
     location.href = location.pathname;
   };
   $('btnLobby').onclick = () => socket.emit('toLobby');
+  // 🏠 Lobi (sadece oda sahibi): maçın ortasında bile herkesi lobiye alır, iki kez bas
+  let homeArm = 0;
+  $('btnHome').onclick = () => {
+    const now = performance.now();
+    if (now - homeArm > 2500) {
+      homeArm = now; $('btnHome').textContent = 'Herkes lobiye?';
+      setTimeout(() => { if (performance.now() - homeArm >= 2400) $('btnHome').textContent = '🏠 Lobi'; }, 2500);
+      return;
+    }
+    homeArm = 0; $('btnHome').textContent = '🏠 Lobi';
+    socket.emit('toLobby');
+  };
+
 
   $('joinA').onclick = () => socket.emit('choose', { team: 'A' }); $('joinB').onclick = () => socket.emit('choose', { team: 'B' });
   $('botA').onclick = () => socket.emit('addBot', { team: 'A' }); $('botB').onclick = () => socket.emit('addBot', { team: 'B' });
@@ -321,7 +334,7 @@
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch); $('hud').hidden = !inGame;
     const host = lobby && lobby.hostId === myId;
-    $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host;
+    $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
     $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
     $('rotate').classList.toggle('need', innerHeight > innerWidth);
   }
