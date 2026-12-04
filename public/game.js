@@ -311,15 +311,9 @@
   // ================= MENÜ / LOBİ =================
   const params = new URLSearchParams(location.search);
   let inviteCode = (params.get('oda') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-  // gizli admin linki: ?admin=ANAHTAR (bu cihazda hatırlanır, ?admin=0 ile silinir)
-  let adminKey = store.get('kf_admin');
-  if (params.has('admin')) {
-    const k = params.get('admin');
-    if (k === '0' || !k) { adminKey = null; try { localStorage.removeItem('kf_admin'); } catch (e) {} }
-    else { adminKey = k; store.set('kf_admin', k); }
-    params.delete('admin');
-    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
-  }
+  // Admin linki artık yok: Keserci şifre nickiyle girer. Eski kayıtları temizle.
+  let adminKey = null; try { localStorage.removeItem('kf_admin'); } catch (e) {}
+  if (params.has('admin')) { params.delete('admin'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); }
   const nickIn = $('nick');
   nickIn.value = store.get('kf_nick') || '';
   function setMenuMode() {
@@ -327,7 +321,7 @@
     $('joinInfo').hidden = !inviteCode;
     $('joinInfo').textContent = inviteCode ? inviteCode + ' odasına davet edildin' : '';
     $('btnNew').hidden = !inviteCode;
-    $('btnSolo').hidden = !!inviteCode || !adminKey;
+    $('btnSolo').hidden = !!inviteCode;
   }
   setMenuMode();
   $('btnNew').onclick = () => { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenuMode(); };
@@ -346,12 +340,11 @@
       $('err').textContent = '';
       myId = r.id; roomCode = r.code;
       history.replaceState(null, '', '?oda=' + r.code);
-      if (r.admin === false && adminKey) { adminKey = null; try { localStorage.removeItem('kf_admin'); } catch (e) {} }
-      if (solo === true && !r.admin) { $('err').textContent = 'Admin linki geçersiz, botlar eklenemedi.'; return; }
+      if (solo === true && !r.admin) { $('err').textContent = 'Botlarla oynamak sadece Keserci için.'; return; }
       if (solo === true) { tryFull(); for (let i = 0; i < 3; i++) socket.emit('addBot'); socket.emit('start'); }
     };
     if (inviteCode) socket.emit('join', { code: inviteCode, nick }, done);
-    else socket.emit('create', { nick, admin: adminKey || undefined }, done);
+    else socket.emit('create', { nick }, done);
   }
   $('btnGo').onclick = () => go(false);
   $('btnSolo').onclick = () => go(true);
@@ -424,10 +417,10 @@
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch);
     $('hud').hidden = !inGame;
-    const host = lobby && lobby.hostId === myId;
+    const host = lobby && lobby.adminId === myId;
     $('endPanel').hidden = !(inGame && phase === 'matchEnd');
     $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
-    $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
+    $('endMsg').textContent = host ? '' : 'Keserci\'nin rövanşı başlatması bekleniyor…';
     checkRotate();
   }
   function renderLobby() {
@@ -451,14 +444,14 @@
       const row = document.createElement('div'); row.className = 'pl'; row.style.opacity = '.35'; row.textContent = '— boş —'; list.append(row);
     }
     const host = lobby.hostId === myId, n = lobby.players.length;
-    $('btnStart').hidden = !host;
+    $('btnStart').hidden = lobby.adminId !== myId;
     $('btnStart').disabled = n < 2;
     $('btnStart').textContent = n < 2 ? 'En az 2 kişi lazım' : 'Başlat (' + n + ' kişi)';
     const admin = lobby.adminId === myId;
     $('botCtl').hidden = !admin;
     $('btnBot').hidden = n >= S.MAX_PLAYERS;
     $('btnLevel').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
-    $('waitMsg').textContent = admin ? '🛡️ Admin: linki at ya da bot ekle, sonra Başlat\'a bas.' : host ? 'Linki arkadaşlarına at, gelince Başlat\'a bas.' : 'Oda sahibinin başlatması bekleniyor…';
+    $('waitMsg').textContent = admin ? '🛡️ Keserci: linki at ya da bot ekle, sonra Başlat\'a bas.' : 'Keserci\'nin başlatması bekleniyor…';
   }
 
   // ================= AĞ =================

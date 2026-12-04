@@ -6,19 +6,15 @@ const S = require('./public/shared.js');
 const BOTS = require('./bots.js');
 const crypto = require('crypto');
 
-// Admin: sadece gizli admin linkini bilen bot ekleyebilir. Repoda anahtarın kendisi değil, özeti durur.
+// Admin: oyuna gizli şifre nickiyle girilir; ekranda "Keserci" görünür. Repoda şifrenin kendisi değil, özeti durur.
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
-// Her admin linkinin anahtarı ayrı; biri sızarsa sadece o silinir.
-const ADMIN_HASHES = [
-  'f377693f4233ad43721d13725e8b838534651d154d05b7938e88fb39bb3e277d', // 1. admin linki
-  '2bcbdf41e8bc7493398f3e79018ae7ee4e18362b23a6db2e83789a75a8bb3941', // 2. admin linki
-];
-if (process.env.ADMIN_KEY) ADMIN_HASHES.push(sha(process.env.ADMIN_KEY));
-const isAdminKey = (k) => {
-  if (typeof k !== 'string' || !k.length || k.length > 100) return false;
-  const hk = Buffer.from(sha(k));
-  return ADMIN_HASHES.some((h) => crypto.timingSafeEqual(hk, Buffer.from(h)));
-};
+const ADMIN_NAME = 'Keserci';
+const ADMIN_PASS_HASH = process.env.ADMIN_PASS ? sha(process.env.ADMIN_PASS.trim().toLowerCase()) : 'ba2828913b4c6938c82771ca1e4b75193b5a497a7335941580eb66c09273d49b';
+const isAdminNick = (n) => typeof n === 'string' && n.length > 0 && n.length < 60 &&
+  crypto.timingSafeEqual(Buffer.from(sha(n.trim().toLowerCase())), Buffer.from(ADMIN_PASS_HASH));
+// Başkası kendine "Keserci" adını veremez
+const publicNick = (n) => { const c = String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi'; return c.toLocaleLowerCase('tr') === 'keserci' ? 'Bedevi' : c; };
+const CLOSED = 'Şimdilik oyunu sadece Keserci kuruyor. Davet linkiyle katılabilirsin.';
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 })); // güncellemeler hemen görünsün
@@ -240,10 +236,11 @@ io.on('connection', (socket) => {
 
   socket.on('create', (d, cb) => {
     if (typeof cb !== 'function' || socket.data.room) return;
+    if (!isAdminNick(d && d.nick)) return cb({ err: CLOSED });
     const room = makeRoom();
-    addPlayer(room, socket, d && d.nick);
-    room.adminId = isAdminKey(d && d.admin) ? socket.id : null;
-    cb({ ok: true, id: socket.id, code: room.code, admin: !!room.adminId });
+    addPlayer(room, socket, ADMIN_NAME);
+    room.adminId = socket.id;
+    cb({ ok: true, id: socket.id, code: room.code, admin: true });
     sendLobby(room);
   });
 
@@ -257,14 +254,16 @@ io.on('connection', (socket) => {
       if (b && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(b.id);
       else return cb({ err: 'Oda dolu (en fazla 5 kişi).' });
     }
-    addPlayer(room, socket, d && d.nick);
-    cb({ ok: true, id: socket.id, code: room.code, phase: room.phase, round: room.round });
+    const admin = isAdminNick(d && d.nick);
+    addPlayer(room, socket, admin ? ADMIN_NAME : publicNick(d && d.nick));
+    if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
+    cb({ ok: true, id: socket.id, code: room.code, phase: room.phase, round: room.round, admin });
     sendLobby(room);
   });
 
   socket.on('toLobby', () => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id || room.phase === 'lobby') return;
+    if (!room || room.adminId !== socket.id || room.phase === 'lobby') return;
     room.phase = 'lobby'; room.round = 0; room.storm.on = false;
     for (const p of room.players.values()) { p.alive = false; p.inRound = false; p.score = 0; }
     sendLobby(room);
@@ -272,7 +271,7 @@ io.on('connection', (socket) => {
 
   socket.on('start', () => {
     const room = roomOf();
-    if (!room || room.hostId !== socket.id) return;
+    if (!room || room.adminId !== socket.id) return; // oyunu sadece Keserci başlatır
     if ((room.phase === 'lobby' || room.phase === 'matchEnd') && room.players.size >= 2) startMatch(room);
   });
 
@@ -386,7 +385,7 @@ function swordHit(room, p) {
 }
 const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
-require('./bunker-server.js')(io, { isAdminKey }); // Bedouin Bunker (/bunker)
+require('./bunker-server.js')(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED }); // Bedouin Bunker (/bunker)
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Bedouin Storm çalışıyor: http://localhost:' + PORT));

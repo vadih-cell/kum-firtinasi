@@ -1,7 +1,7 @@
 // Bedouin Bunker sunucusu: /bunker kanalı, 5'e 5 takımlar, turlar, botlar
 const B = require('./public/bunker/bshared.js');
 
-module.exports = function bunker(io, { isAdminKey }) {
+module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED }) {
   const nsp = io.of('/bunker');
   const rooms = new Map();
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -221,12 +221,13 @@ module.exports = function bunker(io, { isAdminKey }) {
     };
     socket.on('create', (d, cb) => {
       if (typeof cb !== 'function' || socket.data.room) return;
+      if (!isAdminNick(d && d.nick)) return cb({ err: CLOSED });
       const code = newCode();
       const room = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 0 };
       rooms.set(code, room);
-      join(room, d && d.nick);
-      room.adminId = isAdminKey(d && d.admin) ? socket.id : null;
-      cb({ ok: true, id: socket.id, code, admin: !!room.adminId });
+      join(room, ADMIN_NAME);
+      room.adminId = socket.id;
+      cb({ ok: true, id: socket.id, code, admin: true });
       sendLobby(room);
     });
     socket.on('join', (d, cb) => {
@@ -238,21 +239,23 @@ module.exports = function bunker(io, { isAdminKey }) {
         if (bot && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(bot.id);
         else return cb({ err: 'Oda dolu (5\'e 5).' });
       }
-      join(room, d && d.nick);
-      cb({ ok: true, id: socket.id, code: room.code });
+      const admin = isAdminNick(d && d.nick);
+      join(room, admin ? ADMIN_NAME : publicNick(d && d.nick));
+      if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
+      cb({ ok: true, id: socket.id, code: room.code, admin });
       sendLobby(room);
     });
     socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
     socket.on('toLobby', () => {
       const room = roomOf();
-      if (!room || room.hostId !== socket.id || room.phase === 'lobby') return;
+      if (!room || room.adminId !== socket.id || room.phase === 'lobby') return;
       room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 };
       for (const p of list(room)) { p.alive = false; p.inRound = false; }
       sendLobby(room);
     });
     socket.on('start', () => {
       const room = roomOf();
-      if (!room || room.hostId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return;
+      if (!room || room.adminId !== socket.id || !['lobby', 'matchEnd'].includes(room.phase)) return; // sadece Keserci
       if (teamCount(room, 'A') && teamCount(room, 'B')) startMatch(room);
     });
     socket.on('st', (d) => {

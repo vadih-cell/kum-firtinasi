@@ -208,13 +208,14 @@
 
   const params = new URLSearchParams(location.search);
   let inviteCode = (params.get('oda') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-  let adminKey = store.get('kf_admin');
-  if (params.has('admin')) { const k = params.get('admin'); if (!k || k === '0') { adminKey = null; store.del('kf_admin'); } else { adminKey = k; store.set('kf_admin', k); } params.delete('admin'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); }
+  // Admin linki artık yok: Keserci şifre nickiyle girer. Eski kayıtları temizle.
+  let adminKey = null; try { localStorage.removeItem('kf_admin'); } catch (e) {}
+  if (params.has('admin')) { params.delete('admin'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); }
   $('nick').value = store.get('kf_nick') || '';
   function setMenu() {
     $('btnGo').textContent = inviteCode ? 'Odaya Katıl' : 'Oda Kur';
     $('joinInfo').hidden = !inviteCode; $('joinInfo').textContent = inviteCode ? inviteCode + ' odasına davet edildin' : '';
-    $('btnNew').hidden = !inviteCode; $('btnSolo').hidden = !!inviteCode || !adminKey;
+    $('btnNew').hidden = !inviteCode; $('btnSolo').hidden = !!inviteCode;
   }
   setMenu();
   $('btnNew').onclick = () => { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenu(); };
@@ -226,16 +227,15 @@
     const done = (r) => {
       if (!r || r.err) { $('err').textContent = (r && r.err) || 'Bağlanamadı.'; if (r && r.err && r.err.startsWith('Oda bulunamadı')) { inviteCode = ''; history.replaceState(null, '', location.pathname); setMenu(); } return; }
       $('err').textContent = ''; myId = r.id; roomCode = r.code; history.replaceState(null, '', location.pathname + '?oda=' + r.code);
-      if (r.admin === false && adminKey) { adminKey = null; store.del('kf_admin'); }
       if (solo === true) {
-        if (!r.admin) { $('err').textContent = 'Admin linki geçersiz.'; return; }
+        if (!r.admin) { $('err').textContent = 'Botlarla oynamak sadece Keserci için.'; return; }
         tryFull(); socket.emit('choose', { team: 'A' });
         for (let i = 0; i < 3; i++) socket.emit('addBot', { team: 'A' });
         for (let i = 0; i < 4; i++) socket.emit('addBot', { team: 'B' });
         socket.emit('start');
       }
     };
-    if (inviteCode) socket.emit('join', { code: inviteCode, nick }, done); else socket.emit('create', { nick, admin: adminKey || undefined }, done);
+    if (inviteCode) socket.emit('join', { code: inviteCode, nick }, done); else socket.emit('create', { nick }, done);
   }
   $('btnGo').onclick = () => go(false); $('btnSolo').onclick = () => go(true);
   $('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(false); });
@@ -325,19 +325,19 @@
     if (mine.id) pv.drawImage(doll(lookOf(mine), mine.w, 'front', 'idle').c, 0, 0);
     $('botCtl').hidden = !admin;
     $('botLv').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
-    const host = lobby.hostId === myId, ready = lobby.players.some((p) => p.team === 'A') && lobby.players.some((p) => p.team === 'B');
+    const host = lobby.adminId === myId, ready = lobby.players.some((p) => p.team === 'A') && lobby.players.some((p) => p.team === 'B');
     $('btnStart').hidden = !host; $('btnStart').disabled = !ready;
     $('btnStart').textContent = ready ? 'Başlat (' + lobby.players.length + ' kişi)' : 'İki takımda da en az 1 kişi lazım';
-    $('waitMsg').textContent = host ? 'Linki arkadaşlarına at, takımlar dolunca Başlat\'a bas.' : 'Oda sahibinin başlatması bekleniyor…';
+    $('waitMsg').textContent = host ? '🛡️ Keserci: linki at, takımlar dolunca Başlat\'a bas.' : 'Keserci\'nin başlatması bekleniyor…';
   }
   function updateScreens() {
     const joined = !!myId, inGame = joined && phase !== 'lobby';
     $('menu').hidden = joined; $('lobby').hidden = !(joined && phase === 'lobby');
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch); $('hud').hidden = !inGame;
-    const host = lobby && lobby.hostId === myId;
+    const host = lobby && lobby.adminId === myId;
     $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
-    $('endMsg').textContent = host ? '' : 'Oda sahibinin rövanşı başlatması bekleniyor…';
+    $('endMsg').textContent = host ? '' : 'Keserci\'nin rövanşı başlatması bekleniyor…';
     $('rotate').classList.toggle('need', innerHeight > innerWidth);
   }
 
