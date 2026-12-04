@@ -49,7 +49,7 @@ module.exports = function bunker(io, { isAdminKey }) {
     const used = new Set(list(room).map((p) => p.nick));
     const nick = BOT_NAMES[team].find((n) => !used.has(n)) || 'Bot';
     const p = newPlayer('bot-' + Math.random().toString(36).slice(2, 9), nick, team);
-    p.bot = true; p.w = ['tufek', 'tufek', 'tabanca', 'kilic'][Math.floor(Math.random() * 4)];
+    p.bot = true; p.w = ['tufek', 'tufek', 'tabanca', 'kilic', 'makineli', 'tekatim'][Math.floor(Math.random() * 6)];
     p.ai = {};
     room.players.set(p.id, p);
   }

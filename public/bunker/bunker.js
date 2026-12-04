@@ -170,7 +170,7 @@
   const DOLL = {};
   function doll(look, w, dir, fr) {
     const k = look + w + dir + fr;
-    return DOLL[k] || (DOLL[k] = canvasTex(24, 40, (g) => drawDoll(g, LOOKS[look], w, dir, fr)));
+    return DOLL[k] || (DOLL[k] = canvasTex(24, 40, (g) => drawDoll(g, LOOKS[look], w === 'makineli' || w === 'tekatim' ? 'tufek' : w, dir, fr)));
   }
   const lookOf = (p) => (p.ch === 'lawrence' ? 'lawrence' : p.ch === 'kuscubasi' ? 'kuscubasi' : p.team === 'A' ? 'bedeviA' : 'bedeviB');
 
@@ -186,6 +186,8 @@
     tufek: (v) => { snd(0.5, 2200, 'lowpass', 0.6 * v, 180); tone(200, 50, 0.2, 'sawtooth', 0.1 * v); },
     tabanca: (v) => { snd(0.2, 2600, 'lowpass', 0.4 * v, 400); tone(170, 60, 0.08, 'square', 0.08 * v); },
     kilic: (v) => snd(0.16, 1200, 'bandpass', 0.4 * v, 5000),
+    makineli: (v) => { snd(0.09, 2400, 'lowpass', 0.32 * v, 500); tone(150, 60, 0.05, 'square', 0.06 * v); },
+    tekatim: (v) => { snd(0.7, 1800, 'lowpass', 0.75 * v, 120); tone(140, 40, 0.3, 'sawtooth', 0.12 * v); },
     hit: () => tone(190, 70, 0.09, 'square', 0.12), die: () => tone(320, 50, 0.4, 'sawtooth', 0.12),
     beep: (hi) => tone(hi ? 880 : 520, hi ? 1100 : 520, 0.14, 'square', 0.08),
     win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, 0.16, 'square', 0.08), i * 120)),
@@ -392,7 +394,7 @@
       SFX.die();
       const kp = players.get(e.by), w = WEAPONS[e.w] || {};
       const model = kp ? w.models && w.models[kp.team === 'B' ? 1 : 0] : '';
-      feed.push({ text: nickOf(e.by) + ' ▸ ' + nickOf(e.id) + (model ? '  [' + model + ']' : ''), color: tcol(e.by), until: now + 5000 }); if (feed.length > 5) feed.shift();
+      feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
   });
   socket.on('disconnect', () => { if (myId) msg = { text: 'Bağlantı koptu', sub: 'Sayfayı yenileyip linke tekrar tıkla', color: '#ff8a7a', until: Infinity }; });
@@ -489,14 +491,16 @@
       BB.move(me, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp);
       me.bob += dt * (me.running ? 13 : 9);
     }
-    const tap = now - tapFireAt < 260;
+    let hold = false;
+    if (W.auto) for (const lk of looks.values()) if (lk.fire && lk.moved < 14 && now - lk.t0 > 140) hold = true;
+    const tap = now - tapFireAt < 260 || hold;
     if ((firing || tap) && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
-      const shotA = aimAssist(isTouch ? 1 : 0.35);
+      const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
       socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
       const pw = (myP() || {}).w || 'tufek';
-      (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380);
-      shake = Math.max(shake, pw === 'tufek' ? 3 : pw === 'tabanca' ? 1.5 : 0);
+      (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380); if (pw === 'tekatim') setTimeout(SFX.bolt, 900);
+      shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);
     }
     if (me.alive && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0 }); }
     for (const p of players.values()) {
@@ -642,7 +646,33 @@
     const sleeve = L.officer ? L.robe : L.cloak, skin = L.skin;
     const P2 = (pts, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); g.fill(); };
     g.save(); g.translate(Math.round(bx), Math.round(by));
-    if (w === 'tufek') {
+    if (w === 'makineli') {
+      const rec = t < 90 ? 4 * (1 - t / 90) + Math.random() * 2 : 0;
+      g.translate((Math.random() - 0.5) * (t < 90 ? 2 : 0), rec);
+      P2([[196, 180], [246, 180], [204, 122], [182, 122]], '#4a3a2a');
+      if (side === 0) { // Lewis: kalın soğutma kılıfı + üstte düz tambur şarjör
+        P2([[180, 124], [204, 124], [184, 86], [172, 86]], '#3a3a42'); g.fillStyle = '#2a2a30'; for (let i = 0; i < 5; i++) g.fillRect(176 + i * 2, 92 + i * 6, 18 - i * 2, 1);
+        g.fillStyle = '#2e2e36'; g.beginPath(); g.ellipse(190, 116, 16, 5, 0, 0, 7); g.fill(); g.fillStyle = '#55555f'; g.beginPath(); g.ellipse(190, 115, 10, 3, 0, 0, 7); g.fill();
+        g.fillStyle = '#2a2a30'; g.fillRect(175, 80, 5, 7);
+      } else { // MG 08/15: delikli su ceketi
+        P2([[178, 124], [204, 124], [188, 84], [174, 84]], '#4a4a3e'); g.fillStyle = '#1e1e1a'; for (let i = 0; i < 5; i++) g.fillRect(183 + i, 92 + i * 6, 3, 3);
+        g.fillStyle = '#2a2a30'; g.fillRect(177, 76, 6, 9); g.fillStyle = '#3a3a30'; g.fillRect(200, 140, 10, 16);
+      }
+      P2([[140, 180], [170, 180], [192, 128], [178, 122]], sleeve); g.fillStyle = skin; g.fillRect(176, 120, 16, 10);
+      P2([[228, 180], [262, 180], [222, 150], [208, 152]], sleeve); g.fillStyle = skin; g.fillRect(206, 144, 14, 10);
+      if (t < 60) { g.fillStyle = '#fff3a0'; g.beginPath(); g.arc(179, 72, 8, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(179, 72, 3, 0, 7); g.fill(); }
+    } else if (w === 'tekatim') {
+      const rec = t < 140 ? 12 * (1 - t / 140) : 0, lev = t > 500 && t < 1700 ? Math.sin((t - 500) / 1200 * Math.PI) : 0;
+      g.translate(0, rec);
+      P2([[202, 180], [240, 180], [202, 122], [188, 122]], '#7a4422'); P2([[208, 180], [216, 180], [196, 124], [192, 124]], '#9a5c30');
+      g.fillStyle = '#5a5a64'; g.fillRect(186, 116, 16, 9);
+      P2([[188, 122], [200, 122], [184, 104], [178, 104]], '#7a4422');
+      P2([[178, 104], [184, 104], [174, 78], [171, 78]], '#3a3a42'); g.fillStyle = '#2a2a30'; g.fillRect(170, 74, 3, 5);
+      g.save(); g.translate(204, 128); g.rotate(lev * 0.9); g.fillStyle = '#4a4a52'; g.fillRect(-2, 0, 4, 18); g.restore(); // Martini manivelası
+      P2([[140, 180], [170, 180], [190, 116], [176, 110]], sleeve); P2([[174, 108], [192, 114], [190, 124], [172, 118]], skin);
+      P2([[226, 180], [262, 180], [218, 146], [206, 148]], sleeve); g.fillStyle = skin; g.fillRect(204, 140, 14, 10);
+      if (t < 80) { g.fillStyle = '#fff3a0'; g.beginPath(); g.arc(172, 70, 11, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(172, 70, 5, 0, 7); g.fill(); }
+    } else if (w === 'tufek') {
       const rec = t < 120 ? 10 * (1 - t / 120) : 0, cyc = t > 300 && t < 900 ? Math.sin((t - 300) / 600 * Math.PI) : 0;
       g.translate(0, rec);
       P2([[200, 180], [238, 180], [200, 120], [186, 120]], '#6a3e1e'); P2([[206, 180], [214, 180], [194, 122], [190, 122]], '#8a5430');
@@ -689,6 +719,22 @@
     const g = uctx; g.font = '700 ' + Math.round(size) + "px 'Pixelify Sans', ui-monospace, monospace"; g.textAlign = align; g.textBaseline = 'middle';
     g.lineWidth = Math.max(2, size / 5); g.strokeStyle = '#1a120c'; g.lineJoin = 'round'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
   }
+  // Kim kimi vurdu: sağ üstte, düğmelerin hemen altında
+  function drawFeed(fs) {
+    const g = uctx, hb = $('hud').getBoundingClientRect();
+    let y = Math.max(46 * dpr, (hb.bottom - offY + 8) * dpr) + fs * 0.5;
+    const size = fs * 0.8, right = ui.width - 10 * dpr;
+    g.font = '700 ' + Math.round(size) + "px 'Pixelify Sans', ui-monospace, monospace";
+    for (const f of feed) {
+      if (f.text) { txt(f.text, right, y, size, f.color, 'right'); y += size * 1.35; continue; }
+      const parts = [[f.k, f.kc], [' ⚔ ', '#f6e7c8'], [f.v, f.vc], [f.w ? '  ' + f.w : '', '#d9b98a']];
+      let x = right;
+      for (const [t] of parts) if (t) x -= g.measureText(t).width;
+      g.fillStyle = 'rgba(26,18,12,.45)'; g.fillRect(x - 6 * dpr, y - size * 0.65, right - x + 12 * dpr, size * 1.3);
+      x = right; for (let i = parts.length - 1; i >= 0; i--) { const [t, c] = parts[i]; if (!t) continue; txt(t, x, y, size, c, 'right'); x -= g.measureText(t).width; }
+      y += size * 1.35;
+    }
+  }
   function drawUI(now, inGame, cam) {
     const g = uctx, s = scale * dpr; g.clearRect(0, 0, ui.width, ui.height);
     if (!inGame) return;
@@ -724,7 +770,7 @@
     }
     if (me.alive) { g.strokeStyle = '#fff'; g.lineWidth = dpr; g.beginPath(); g.moveTo(mx + me.x * k, my + me.y * k); g.lineTo(mx + (me.x + Math.cos(me.a) * 2) * k, my + (me.y + Math.sin(me.a) * 2) * k); g.stroke(); }
     feed = feed.filter((f) => f.until > now);
-    feed.forEach((f, i) => txt(f.text, ui.width - 10 * dpr, 46 * dpr + i * fs * 1.15, fs * 0.75, f.color, 'right'));
+    drawFeed(fs);
     const my2 = ui.height * 0.36;
     if (phase === 'countdown') { txt('TUR ' + round, cx, my2 - fs * 2, fs * 1.6, '#f3c76b'); txt(String(Math.max(1, Math.ceil(phaseLeft / 1000))), cx, my2 + fs * 0.5, fs * 3.6, '#f6e7c8'); }
     else if (now < fightUntil) txt('SALDIR!', cx, my2, fs * 3, '#e0523e');

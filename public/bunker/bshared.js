@@ -94,6 +94,8 @@
   const WEAPONS = {
     tabanca: { name: 'Tabanca', models: ['Webley', 'Mauser C96'], dmg: 34, cd: 520, range: 14, spread: 0.035, speed: 1.0 },
     tufek: { name: 'Tüfek', models: ['Lee-Enfield', 'Osmanlı Mauser'], dmg: 80, cd: 1350, range: 30, spread: 0.006, speed: 0.92 },
+    makineli: { name: 'Makineli', models: ['Lewis', 'MG 08/15'], dmg: 14, cd: 125, range: 18, spread: 0.07, speed: 0.8, auto: true },
+    tekatim: { name: 'Tek Atımlık', models: ['Martini-Henry', 'Peabody-Martini'], dmg: 100, cd: 2300, range: 32, spread: 0.004, speed: 0.95 },
     kilic: { name: 'Kılıç', models: ['Arap kılıcı', 'Osmanlı kılıcı'], dmg: 60, cd: 600, range: 1.35, spread: 0, speed: 1.12 },
   };
   const TEAMS = { A: { name: 'Bedouins', color: '#e0523e' }, B: { name: 'Zabitans', color: '#4fb35a' } };

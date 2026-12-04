@@ -942,7 +942,8 @@
     }
     // ölüm akışı
     feed = feed.filter((f) => f.until > now);
-    feed.forEach((f, i) => txt(f.text, ui.width - 10 * dpr, 46 * dpr + i * fs * 1.2, fs * 0.8, f.color, 'right'));
+    const hb = $('hud').getBoundingClientRect(), fy = Math.max(46 * dpr, (hb.bottom - offY + 8) * dpr) + fs * 0.5;
+    feed.forEach((f, i) => txt(f.text, ui.width - 10 * dpr, fy + i * fs * 1.2, fs * 0.8, f.color, 'right'));
     // orta mesajlar
     const cx = ui.width / 2, cy = ui.height * 0.38;
     if (phase === 'countdown') {
