@@ -198,7 +198,7 @@
   const players = new Map();
   const me = { x: 3.5, y: 8.5, a: 0, alive: false, hp: 100, inRound: false, lastAtk: 0, atkT: -1e9, bob: 0, moving: false, running: false };
   const puffs = [];
-  let msg = null, feed = [], hurt = 0, shake = 0, fightUntil = 0, lastBeep = -1;
+  let msg = null, feed = [], hurt = 0, shake = 0, fightUntil = 0, lastBeep = -1, hitT = -1e9;
   const P = (id) => { let p = players.get(id); if (!p) { p = { id, nick: '?', team: 'A', ch: 'bedevi', w: 'tufek', x: 0, y: 0, a: 0, rx: 0, ry: 0, ra: 0, px: 0, py: 0, pa: 0, tx: 0, ty: 0, ta: 0, t0: 0, hp: 100, alive: false, inRound: false, mv: 0, atkT: -1e9 }; players.set(id, p); } return p; };
   const myP = () => players.get(myId);
   const nickOf = (id) => (players.get(id) || {}).nick || '?';
@@ -372,7 +372,7 @@
       if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; const d = p ? Math.hypot(p.rx - me.x, p.ry - me.y) : 10; (SFX[e.w] || SFX.tabanca)(clamp(1.2 - d / 25, 0.15, 1)); }
       puffs.push({ x: e.ex - Math.cos(Math.atan2(e.ey - e.y, e.ex - e.x)) * 0.05, y: e.ey - Math.sin(Math.atan2(e.ey - e.y, e.ex - e.x)) * 0.05, z: 0.45 + Math.random() * 0.1, t: now, k: e.hit ? 'blood' : 'sand' });
     } else if (e.t === 'slash') { if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; SFX.kilic(0.7); } }
-    else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } }
+    else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } if (e.by === myId) { hitT = now; tone(1400, 1800, 0.05, 'square', 0.06); } }
     else if (e.t === 'die') {
       const p = P(e.id); p.alive = false;
       if (e.id === myId) { me.alive = false; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
@@ -415,7 +415,7 @@
     e.preventDefault();
     for (const t of e.changedTouches) {
       const lk = looks.get(t.identifier);
-      if (lk) { turnAcc += (t.clientX - lk.lx) * 0.009; lk.lx = t.clientX; lk.moved = Math.max(lk.moved, Math.hypot(t.clientX - lk.x0, t.clientY - lk.y0)); continue; }
+      if (lk) { turnAcc += (t.clientX - lk.lx) * 0.0075; lk.lx = t.clientX; lk.moved = Math.max(lk.moved, Math.hypot(t.clientX - lk.x0, t.clientY - lk.y0)); continue; }
       const s = stick.L; if (!s || s.id !== t.identifier) continue;
       s.x = t.clientX; s.y = t.clientY;
       const dx = s.x - s.x0, dy = s.y - s.y0, d = Math.hypot(dx, dy), max = STICK_R * 1.6;
@@ -432,6 +432,24 @@
     }
   };
   touchEl.addEventListener('touchend', endT, { passive: false }); touchEl.addEventListener('touchcancel', endT, { passive: false });
+
+  // Nişan yardımı: artı işaretine yakın görünen düşmana mermiyi yönlendirir (telefonda daha güçlü)
+  function aimAssist(power) {
+    const mt = (myP() || {}).team;
+    let best = null, bs = 1;
+    for (const p of players.values()) {
+      if (p.id === myId || !p.alive || !p.inRound || p.team === mt) continue;
+      const d = Math.hypot(p.rx - me.x, p.ry - me.y);
+      if (d > 26 || !BB.los(me.x, me.y, p.rx, p.ry)) continue;
+      const tol = Math.max(0.1, 0.85 / d) * power;
+      const da = Math.abs(angDiff(Math.atan2(p.ry - me.y, p.rx - me.x), me.a));
+      if (da / tol < bs) { bs = da / tol; best = p; }
+    }
+    if (!best) return me.a;
+    const ta = Math.atan2(best.ry - me.y, best.rx - me.x);
+    me.a += angDiff(ta, me.a) * 0.35; // kamera da biraz hedefe kayar
+    return ta;
+  }
 
   // ============ GÜNCELLEME ============
   let lastT = performance.now(), lastSend = 0;
@@ -461,7 +479,8 @@
     const tap = now - tapFireAt < 260;
     if ((firing || tap) && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
-      socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000 });
+      const shotA = aimAssist(isTouch ? 1 : 0.35);
+      socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
       const pw = (myP() || {}).w || 'tufek';
       (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380);
       shake = Math.max(shake, pw === 'tufek' ? 3 : pw === 'tabanca' ? 1.5 : 0);
@@ -661,8 +680,9 @@
     const g = uctx, s = scale * dpr; g.clearRect(0, 0, ui.width, ui.height);
     if (!inGame) return;
     const fs = Math.max(11 * dpr, 5.5 * s), cx = ui.width / 2, cy = ui.height / 2;
-    for (const v of visible) { const near = v.d < 9 || v.p.team === (myP() || {}).team; if (near) txt(v.p.nick, v.x * s, (v.y - 2) * s, fs * 0.75, TEAMS[v.p.team].color); }
-    if (me.alive) { g.strokeStyle = 'rgba(255,248,220,.85)'; g.lineWidth = Math.max(1, dpr); const r = 4 * s / 2; g.beginPath(); g.moveTo(cx - r * 2, cy); g.lineTo(cx - r, cy); g.moveTo(cx + r, cy); g.lineTo(cx + r * 2, cy); g.moveTo(cx, cy - r * 2); g.lineTo(cx, cy - r); g.moveTo(cx, cy + r); g.lineTo(cx, cy + r * 2); g.stroke(); }
+    for (const v of visible) { txt(v.p.nick, v.x * s, (v.y - 2) * s, fs * 0.75, TEAMS[v.p.team].color); }
+    if (me.alive && now - hitT < 220) { g.strokeStyle = '#ff4a3a'; g.lineWidth = 2 * dpr; const r = 6 * s / 2; g.beginPath(); g.moveTo(cx - r, cy - r); g.lineTo(cx + r, cy + r); g.moveTo(cx + r, cy - r); g.lineTo(cx - r, cy + r); g.stroke(); }
+    else if (me.alive) { g.strokeStyle = 'rgba(255,248,220,.85)'; g.lineWidth = Math.max(1, dpr); const r = 4 * s / 2; g.beginPath(); g.moveTo(cx - r * 2, cy); g.lineTo(cx - r, cy); g.moveTo(cx + r, cy); g.lineTo(cx + r * 2, cy); g.moveTo(cx, cy - r * 2); g.lineTo(cx, cy - r); g.moveTo(cx, cy + r); g.lineTo(cx, cy + r * 2); g.stroke(); }
     // can + silah
     const mp = myP();
     if (mp && me.inRound) {

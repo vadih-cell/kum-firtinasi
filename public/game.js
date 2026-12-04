@@ -680,10 +680,29 @@
     BARRELS.forEach((b, i) => { if (br[i]) t.push({ kind: 'b', x: b.x - BARREL_W / 2, y: b.y - BARREL_H, w: BARREL_W, h: BARREL_H }); });
     return t;
   }
+  // nişan yardımı: nişanın yakınındaki görünür rakibe mermiyi yönlendirir
+  function assistAim() {
+    const sx = me.x, sy = me.y - SHOULDER;
+    let best = null, bs = 1;
+    for (const p of players.values()) {
+      if (p.id === myId || !p.alive || !p.inRound) continue;
+      const tx = p.rx, ty = p.ry - 10, d = Math.hypot(tx - sx, ty - sy);
+      if (d > 420) continue;
+      const ang = Math.atan2(ty - sy, tx - sx);
+      let da = Math.abs(ang - me.a); if (da > Math.PI) da = 2 * Math.PI - da;
+      const tol = Math.max(0.1, 28 / d) * (isTouch ? 1 : 0.4);
+      if (da / tol >= bs) continue;
+      const h = S.rayCast(sx, sy, ang, d, []);
+      if (h.kind !== 'none') continue;
+      bs = da / tol; best = ang;
+    }
+    if (best !== null) me.a = best;
+  }
   function doShoot(now) {
     const w = WEAPONS[me.w] || WEAPONS.tabanca;
     if (now - me.lastShot < w.cd) return;
     me.lastShot = now;
+    assistAim();
     const as = [];
     for (let i = 0; i < w.pellets; i++) {
       const off = w.pellets > 1 ? (i / (w.pellets - 1) - 0.5) * w.spread + (Math.random() - 0.5) * 0.05 : (Math.random() - 0.5) * w.spread;

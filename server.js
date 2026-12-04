@@ -45,7 +45,7 @@ function makeRoom() {
   const code = newCode();
   const room = {
     code, hostId: null, players: new Map(), phase: 'lobby', phaseEnd: 0, round: 0, winnerId: null,
-    botLevel: 1,
+    botLevel: 0,
     pickups: S.PICKUPS.map((p, i) => ({ i, k: p.k, on: true, back: 0, cur: p.k })),
     barrels: S.BARRELS.map((b, i) => ({ i, on: true })),
     storm: { on: false, until: 0, next: 0 },

@@ -81,6 +81,8 @@ module.exports = function bunker(io, { isAdminKey }) {
 
   function damage(room, v, dmg, by, w) {
     if (!v.alive || room.phase !== 'playing') return;
+    const att = room.players.get(by);
+    if (att && att.bot && !v.bot) dmg = Math.round(dmg * (LV[room.botLevel] || LV[1]).dmg); // botlar insanlara daha az vurur
     v.hp -= dmg;
     fx(room, { t: 'hit', id: v.id, by, dmg });
     if (v.hp <= 0) { v.alive = false; v.hp = 0; fx(room, { t: 'die', id: v.id, by, w }); }
@@ -109,7 +111,7 @@ module.exports = function bunker(io, { isAdminKey }) {
       const ox = v.x - x, oy = v.y - y, t = ox * dx + oy * dy;
       if (t <= 0 || t >= bd) continue;
       const perp = Math.abs(ox * dy - oy * dx);
-      if (perp < 0.32) { bd = t; best = v; }
+      if (perp < 0.38) { bd = t; best = v; }
     }
     fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: p.w, hit: best ? best.id : null });
     if (best) damage(room, best, W.dmg, p.id, p.w);
@@ -134,7 +136,12 @@ module.exports = function bunker(io, { isAdminKey }) {
     const path = []; for (let c = goal; c !== start; c = prev[c]) path.push({ x: (c % N) + 0.5, y: ((c / N) | 0) + 0.5 });
     return path.reverse();
   }
-  const LV = [{ err: 0.12, react: [800, 1300], rate: 1.8 }, { err: 0.06, react: [450, 800], rate: 1.3 }, { err: 0.025, react: [220, 450], rate: 1.05 }];
+  // Zorluk: nişan hatası, tepki süresi, ateş yavaşlığı, dönüş hızı, insanlara verdiği hasar çarpanı
+  const LV = [
+    { err: 0.24, react: [1100, 1700], rate: 2.3, turn: 2.6, dmg: 0.55 },
+    { err: 0.13, react: [700, 1100], rate: 1.7, turn: 3.6, dmg: 0.8 },
+    { err: 0.06, react: [380, 650], rate: 1.25, turn: 5, dmg: 1 },
+  ];
   function botThink(room, p, dt, now) {
     const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w];
     if (room.phase !== 'playing') return;
@@ -149,7 +156,7 @@ module.exports = function bunker(io, { isAdminKey }) {
     const melee = p.w === 'kilic';
     if (foe) {
       const want = Math.atan2(foe.y - p.y, foe.x - p.x), da = angDiff(want, p.a);
-      p.a += Math.max(-6 * dt, Math.min(6 * dt, da));
+      p.a += Math.max(-L.turn * dt, Math.min(L.turn * dt, da));
       if (ai.seen !== foe.id) { ai.seen = foe.id; ai.seenAt = now + rnd(L.react[0], L.react[1]); }
       if (!melee && fd < W.range) {
         goal = fd > W.range * 0.5 ? foe : null; // menzildeyse dur ve ateş et
@@ -215,7 +222,7 @@ module.exports = function bunker(io, { isAdminKey }) {
     socket.on('create', (d, cb) => {
       if (typeof cb !== 'function' || socket.data.room) return;
       const code = newCode();
-      const room = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 1 };
+      const room = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 0 };
       rooms.set(code, room);
       join(room, d && d.nick);
       room.adminId = isAdminKey(d && d.admin) ? socket.id : null;
