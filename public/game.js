@@ -419,7 +419,7 @@
       const row = document.createElement('div'); row.className = 'pl';
       const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = p.color;
       const name = document.createElement('span'); name.style.color = p.color;
-      name.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.id === myId ? ' (sen)' : '') + (p.id === lobby.hostId ? ' 👑' : '');
+      name.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.id === myId ? ' (sen)' : '');
       row.append(dot, name);
       if (p.bot && lobby.adminId === myId) {
         const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Botu çıkar';

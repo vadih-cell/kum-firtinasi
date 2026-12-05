@@ -293,7 +293,7 @@
       for (const p of ps) {
         const row = document.createElement('div'); row.className = 'pl';
         const s = document.createElement('span');
-        s.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '') + ' · ' + WEAPONS[p.w].name + (p.id === lobby.hostId ? ' 👑' : '');
+        s.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '') + ' · ' + WEAPONS[p.w].name;
         if (p.id === myId) s.style.color = '#f3c76b';
         row.append(s);
         if (p.bot && admin) { const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = () => socket.emit('removeBot', { id: p.id }); row.append(x); }
