@@ -642,7 +642,7 @@
     muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4] },
               B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4] } },
     img: {} };
-  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=1'; FP.img[k] = im; }
+  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=2'; FP.img[k] = im; }
   function drawWeaponSprite(p, now) {
     const im = FP.img[lookOf(p)]; if (!im || !im.complete || !im.naturalWidth) return false;
     const w = p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
