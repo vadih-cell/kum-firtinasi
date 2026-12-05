@@ -85,6 +85,7 @@
       <p class="muted">Nasıl oynamak istersin?</p>
       <button id="btnOnline">🌐 Online Odaya Katıl</button>
       <button id="btnSolo" class="alt">🤖 Botlarla Oyna</button>
+      <div class="row" id="worldPick"><button class="alt" data-w="kamp">🏜️ Çöl Kampı</button><button class="alt" data-w="siper">🪖 Siper Hattı</button></div>
       <button id="btnBack" class="alt">← İsmi değiştir</button>
     </div>
     <div id="err" class="err"></div>
@@ -112,8 +113,9 @@
     </div>
     <div id="botCtl" hidden>
       <div class="lbl">🛡️ Admin · botlar</div>
-      <div class="row"><button id="botA" class="alt">+ Bot Bedouins</button><button id="botB" class="alt">+ Bot Zabitans</button><button id="botLv" class="alt">Bot: Normal</button></div>
+      <div class="row"><button id="botA" class="alt">+ Bot Bedouins</button><button id="botB" class="alt">+ Bot Zabitans</button><button id="botLv" class="alt">Bot: Normal</button><button id="worldBtn" class="alt">Dünya: Çöl Kampı</button></div>
     </div>
+    <p id="worldName" class="muted" style="margin:4px 0"></p>
     <button id="btnShare" class="wa">WhatsApp'tan Davet Et</button>
     <button id="btnCopy" class="alt">Linki Kopyala</button>
     <button id="btnStart">Başlat</button>

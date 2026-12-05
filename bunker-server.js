@@ -16,7 +16,8 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   const teamCount = (room, t) => list(room).filter((p) => p.team === t).length;
   const humans = (room) => list(room).filter((p) => !p.bot);
 
-  const newRoom = (code) => { const r = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 0, autoAt: 0, backAt: 0 }; rooms.set(code, r); return r; };
+  const newRoom = (code) => { const r = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 0, world: 'kamp', autoAt: 0, backAt: 0 }; rooms.set(code, r); return r; };
+  const WD = (room) => B.WORLDS[room.world] || B.WORLDS.kamp;   // odanın dünyası (harita + yükseklik kuralları)
   const ONLINE = 'ONLINE';
   const onlineRoom = () => rooms.get(ONLINE) || Object.assign(newRoom(ONLINE), { persistent: true });
   onlineRoom();
@@ -37,7 +38,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   function info(room) {
     return {
       online: !!room.persistent, autoLeft: room.autoAt ? Math.max(0, room.autoAt - Date.now()) : null, backLeft: room.backAt ? Math.max(0, room.backAt - Date.now()) : null,
-      code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, score: room.score,
+      code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, world: room.world, score: room.score,
       players: list(room).map((p) => ({ id: p.id, nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: !!p.bot })),
     };
   }
@@ -79,7 +80,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const now = Date.now();
     const spawned = {};
     for (const t of ['A', 'B']) {
-      const sp = B.SPAWNS[t].slice().sort(() => Math.random() - 0.5);
+      const sp = WD(room).SPAWNS[t].slice().sort(() => Math.random() - 0.5);
       list(room).filter((p) => p.team === t).forEach((p, i) => {
         const s = sp[i % sp.length];
         Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: t === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
@@ -122,7 +123,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       return;
     }
     a += (Math.random() - 0.5) * W.spread * 2;
-    const wall = B.castRay(x, y, a, W.range);
+    const wd = WD(room), wall = wd.castRay(x, y, a, W.range);
     let best = null, bd = wall.d;
     const dx = Math.cos(a), dy = Math.sin(a);
     for (const v of list(room)) {
@@ -130,15 +131,18 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const ox = v.x - x, oy = v.y - y, t = ox * dx + oy * dy;
       if (t <= 0 || t >= bd) continue;
       const perp = Math.abs(ox * dy - oy * dx);
-      if (perp < 0.38) { bd = t; best = v; }
+      if (perp < 0.38) {   // merminin hedefin yanından geçtiği noktaya göz hizasından 3B görüş: siper/çukurdakini toprak saklar
+        const ze = wd.floorAt(x, y) + B.EYE, px = x + dx * t, py = y + dy * t, zb = wd.floorAt(v.x, v.y);
+        if (wd.los3(x, y, ze, px, py, zb + 0.72) || wd.los3(x, y, ze, px, py, zb + 0.45)) { bd = t; best = v; }
+      }
     }
     fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: p.w, hit: best ? best.id : null });
     if (best) damage(room, best, W.dmg, p.id, p.w);
   }
 
   // ---------- botlar ----------
-  function bfs(sx, sy, tx, ty) {
-    const N = B.N, start = sy * N + sx, goal = ty * N + tx;
+  function bfs(wd, sx, sy, tx, ty) {
+    const N = wd.N, start = sy * N + sx, goal = ty * N + tx;
     if (start === goal) return [];
     const prev = new Int32Array(N * N).fill(-1); prev[start] = start;
     const q = [start];
@@ -147,7 +151,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const cx = c % N, cy = (c / N) | 0;
       for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + ax, ny = cy + ay; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const n = ny * N + nx; if (prev[n] !== -1 || B.solid(nx + 0.5, ny + 0.5)) continue;
+        const n = ny * N + nx; if (prev[n] !== -1 || !wd.walk(cx, cy, nx, ny)) continue;
         prev[n] = c; q.push(n);
       }
     }
@@ -162,14 +166,14 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     { err: 0.06, react: [380, 650], rate: 1.25, turn: 5, dmg: 1 },
   ];
   function botThink(room, p, dt, now) {
-    const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w];
+    const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w], wd = WD(room);
     if (room.phase !== 'playing') return;
     let foe = null, fd = 1e9, near = null, nd = 1e9;
     for (const v of list(room)) {
       if (!v.alive || v.team === p.team) continue;
       const d = Math.hypot(v.x - p.x, v.y - p.y);
       if (d < nd) { nd = d; near = v; }
-      if (d < fd && d < 22 && B.los(p.x, p.y, v.x, v.y)) { fd = d; foe = v; }
+      if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y)) { fd = d; foe = v; }
     }
     let goal = near;
     const melee = p.w === 'kilic';
@@ -185,18 +189,18 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         }
         if (Math.random() < 0.02) ai.strafe = rnd(-1, 1);
         const sx = -Math.sin(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt, sy = Math.cos(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt;
-        B.move(p, sx, sy);
+        wd.move(p, sx, sy);
       } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
     } else ai.seen = null;
     if (goal) {
-      if (now > ai.pathT || !ai.path.length) { ai.path = bfs(Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
+      if (now > ai.pathT || !ai.path.length) { ai.path = bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
       const n = ai.path[0];
       if (n) {
         const dx = n.x - p.x, dy = n.y - p.y, d = Math.hypot(dx, dy);
         if (d < 0.2) ai.path.shift();
         else {
           const sp = (melee && foe ? B.SPEED.run : B.SPEED.walk) * W.speed * dt;
-          B.move(p, (dx / d) * sp, (dy / d) * sp);
+          wd.move(p, (dx / d) * sp, (dy / d) * sp);
           if (!foe) p.a = Math.atan2(dy, dx);
           p.mv = 1;
         }
@@ -292,7 +296,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     socket.on('st', (d) => {
       const p = me(); if (!p || !p.alive || !d) return;
       const x = num(d.x, p.x), y = num(d.y, p.y);
-      if (Math.hypot(x - p.x, y - p.y) < 2 && !B.solid(x, y)) { p.x = x; p.y = y; }
+      if (Math.hypot(x - p.x, y - p.y) < 2 && !WD(roomOf() || {}).solid(x, y)) { p.x = x; p.y = y; }
       p.a = num(d.a, p.a); p.mv = d.mv ? 1 : 0;
     });
     socket.on('fire', (d) => {
@@ -304,6 +308,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const adminOnly = (fn) => (d) => { const room = roomOf(); if (room && room.adminId === socket.id && ['lobby', 'matchEnd'].includes(room.phase)) { fn(room, d); sendLobby(room); } };
     socket.on('addBot', adminOnly((room, d) => addBot(room, d && d.team === 'B' ? 'B' : 'A')));
     socket.on('removeBot', adminOnly((room, d) => { const b = room.players.get(d && d.id); if (b && b.bot) room.players.delete(b.id); }));
+    socket.on('world', adminOnly((room, d) => { if (d && B.WORLDS[d.id]) room.world = d.id; }));
     socket.on('botLevel', (d) => { const room = roomOf(); if (room && room.adminId === socket.id) { room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1)))); sendLobby(room); } });
     socket.on('disconnect', () => {
       const room = roomOf(); if (!room) return;

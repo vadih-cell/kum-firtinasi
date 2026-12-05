@@ -1,5 +1,6 @@
 (() => {
-  const { N, GRID, DECOR, WEAPONS, TEAMS, CHARS, SPEED } = BB;
+  const { WEAPONS, TEAMS, CHARS, SPEED } = BB;
+  let WLD = BB.WORLDS.kamp, N = WLD.N, GRID = WLD.GRID, DECOR = WLD.DECOR;   // seçili dünya (lobiden gelir)
   const $ = (id) => document.getElementById(id);
   const RW = 320, RH = 180, FOV = 1.15, PLANE = Math.tan(FOV / 2);
   const view = $('view'), vctx = view.getContext('2d');
@@ -64,6 +65,19 @@
     ceil: canvasTex(32, 32, (g) => { g.fillStyle = '#5a3c22'; g.fillRect(0, 0, 32, 32);
       g.fillStyle = '#2a1a10'; for (let y = 0; y < 32; y += 4) g.fillRect(0, y, 32, 1);
       g.fillStyle = '#3e2816'; g.fillRect(0, 0, 32, 3); g.fillRect(0, 16, 32, 3); noise(g, 32, 32, ['#6a4a2c', '#4a3018'], 60); }),
+    // (yeni dokular en sonda: eski dokuların rastgele desenleri değişmesin)
+    // ---- Siper Hattı ----
+    duck: canvasTex(32, 32, (g) => { g.fillStyle = '#4a3a28'; g.fillRect(0, 0, 32, 32); noise(g, 32, 32, ['#3e3020', '#5a4630'], 120);   // çamur üstünde ızgara tahta
+      for (let y = 2; y < 32; y += 6) { g.fillStyle = '#8a6a44'; g.fillRect(4, y, 24, 4); g.fillStyle = '#a4825a'; g.fillRect(4, y, 24, 1); g.fillStyle = '#5e4428'; g.fillRect(4, y + 3, 24, 1); }
+      g.fillStyle = '#6a4e30'; g.fillRect(6, 0, 2, 32); g.fillRect(24, 0, 2, 32); }),
+    plank: canvasTex(32, 32, (g) => { g.fillStyle = '#9a7a50'; g.fillRect(0, 0, 32, 32);
+      for (let x = 0; x < 32; x += 8) { g.fillStyle = '#6a4e30'; g.fillRect(x, 0, 1, 32); g.fillStyle = '#b4946a'; g.fillRect(x + 1, 0, 1, 32); }
+      g.fillStyle = '#3a2a1a'; for (let x = 3; x < 32; x += 8) { g.fillRect(x, 4, 1, 1); g.fillRect(x + 2, 27, 1, 1); } noise(g, 32, 32, ['#8a6a44', '#a88660'], 60); }),
+    revet: canvasTex(32, 32, (g) => { g.fillStyle = '#6a4a2e'; g.fillRect(0, 0, 32, 32); noise(g, 32, 32, ['#5a3e26', '#7a5838', '#4e3420'], 160);   // üstte kum torbası, altta tahta kaplama
+      for (let x = -4; x < 32; x += 10) { g.fillStyle = '#5e4628'; g.fillRect(x, 0, 10, 7); g.fillStyle = '#c2a06a'; g.fillRect(x + 1, 1, 8, 5); g.fillStyle = '#dcbe86'; g.fillRect(x + 2, 1, 6, 1); g.fillStyle = '#9c7c4c'; g.fillRect(x + 1, 5, 8, 1); }
+      for (let y = 10; y < 32; y += 5) { g.fillStyle = '#7e5c38'; g.fillRect(0, y, 32, 3); g.fillStyle = '#946e46'; g.fillRect(0, y, 32, 1); g.fillStyle = '#4a321e'; g.fillRect(0, y + 3, 32, 1); }
+      g.fillStyle = '#4a321e'; g.fillRect(9, 8, 2, 24); g.fillRect(25, 8, 2, 24); }),
+    crater: canvasTex(32, 32, (g) => { g.fillStyle = '#b8895a'; g.fillRect(0, 0, 32, 32); noise(g, 32, 32, ['#a47a4c', '#c89868', '#8a643e', '#5a4430'], 220); }),
   };
 
   // Gökyüzü panoraması (360°)
@@ -107,6 +121,10 @@
     cali: { h: 0.3, t: canvasTex(20, 10, (g) => { g.fillStyle = '#8a7a4a'; for (let i = 0; i < 16; i++) g.fillRect(2 + i, 3 + ((i * 7) % 5), 1, 7 - ((i * 7) % 5)); g.fillStyle = '#a8965a'; for (let i = 0; i < 6; i++) g.fillRect(3 + i * 3, 2 + (i % 2), 1, 2); }) },
     tas: { h: 0.22, t: canvasTex(16, 9, (g) => { g.fillStyle = '#8a7058'; g.beginPath(); g.ellipse(8, 5, 8, 4.5, 0, 0, 7); g.fill(); g.fillStyle = '#aa8e70'; g.fillRect(4, 2, 6, 1); }) },
     fener: { h: 0.6, t: canvasTex(8, 20, (g) => { g.fillStyle = '#5a3a1e'; g.fillRect(3, 6, 2, 14); g.fillStyle = '#2a1a10'; g.fillRect(1, 0, 6, 1); g.fillRect(1, 7, 6, 1); g.fillStyle = '#ffd27a'; g.fillRect(2, 1, 4, 6); g.fillStyle = '#fff3c4'; g.fillRect(3, 2, 2, 3); }), glow: true },
+    tel: { h: 0.42, t: canvasTex(48, 16, (g) => { g.fillStyle = '#5a3e24';
+      for (const x of [3, 23, 43]) { for (let i = 0; i < 14; i++) { g.fillRect(x - 3 + (i >> 1), 2 + i, 1, 1); g.fillRect(x + 3 - (i >> 1), 2 + i, 1, 1); } }
+      g.fillStyle = '#8a8a8a'; for (let i = 0; i < 48; i++) { g.fillRect(i, 4 + Math.round(Math.sin(i * 0.9) * 2), 1, 1); g.fillRect(i, 9 + Math.round(Math.cos(i * 0.7) * 2), 1, 1); }
+      g.fillStyle = '#c8c8c8'; for (let i = 2; i < 48; i += 5) { g.fillRect(i, 3, 1, 3); g.fillRect(i + 2, 8, 1, 3); } }) },
     sandik: { h: 0.35, t: canvasTex(16, 12, (g) => { g.fillStyle = '#8a5a2e'; g.fillRect(0, 0, 16, 12); g.fillStyle = '#5a3a1e'; g.fillRect(0, 0, 16, 1); g.fillRect(0, 6, 16, 1); g.fillRect(0, 11, 16, 1); g.fillRect(0, 0, 1, 12); g.fillRect(15, 0, 1, 12); g.fillStyle = '#e8dcc0'; g.fillRect(5, 2, 6, 3); }) },
   };
   const PUFF = { sand: canvasTex(8, 8, (g) => { g.fillStyle = '#e8c890'; g.beginPath(); g.arc(4, 4, 3.5, 0, 7); g.fill(); g.fillStyle = '#f6e0b0'; g.fillRect(2, 2, 2, 2); }),
@@ -225,6 +243,10 @@
     if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; $('nick').focus(); return; }
     store.set('kf_nick', nick); $('nick').blur(); step(2);
   }
+  let soloWorld = store.get('kf_world') === 'siper' ? 'siper' : 'kamp';
+  const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
+  for (const b of document.querySelectorAll('#worldPick button')) b.onclick = () => { soloWorld = b.dataset.w; store.set('kf_world', soloWorld); paintWorldPick(); };
+  paintWorldPick();
   function go(solo) {
     audio();
     const nick = $('nick').value.trim();
@@ -232,7 +254,7 @@
     const done = (r) => {
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
       $('err').textContent = ''; myId = r.id; roomCode = r.code;
-      if (solo) { tryFull(); socket.emit('choose', { team: 'A' });
+      if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });
         for (let i = 0; i < 3; i++) socket.emit('addBot', { team: 'A' });
         for (let i = 0; i < 4; i++) socket.emit('addBot', { team: 'B' });
         socket.emit('start'); }
@@ -280,6 +302,7 @@
   $('joinA').onclick = () => socket.emit('choose', { team: 'A' }); $('joinB').onclick = () => socket.emit('choose', { team: 'B' });
   $('botA').onclick = () => socket.emit('addBot', { team: 'A' }); $('botB').onclick = () => socket.emit('addBot', { team: 'B' });
   $('botLv').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
+  $('worldBtn').onclick = () => socket.emit('world', { id: WLD.id === 'kamp' ? 'siper' : 'kamp' });
   $('btnSound').onclick = () => { muted = !muted; store.set('bb_mute', muted ? '1' : '0'); $('btnSound').textContent = muted ? '🔇' : '🔊'; };
   $('btnSound').textContent = muted ? '🔇' : '🔊';
   $('btnFull').onclick = () => tryFull(true);
@@ -329,6 +352,7 @@
     if (mine.id) pv.drawImage(doll(lookOf(mine), mine.w, 'front', 'idle').c, 0, 0);
     $('botCtl').hidden = !admin;
     $('botLv').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
+    $('worldBtn').textContent = 'Dünya: ' + WLD.name; $('worldName').textContent = '🗺️ ' + WLD.name;
     const host = lobby.adminId === myId, ready = lobby.players.length >= 2;
     $('btnStart').hidden = !host; $('btnStart').disabled = !ready;
     $('btnStart').textContent = ready ? 'Başlat (' + lobby.players.length + ' kişi)' : 'En az 2 kişi lazım';
@@ -356,6 +380,7 @@
     for (const p of l.players) { const q = P(p.id); Object.assign(q, { nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: p.bot }); }
     if (l.phase === 'lobby') { phase = 'lobby'; lastPhase = 'lobby'; if (msg && msg.until === Infinity) msg = null; try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {} }
     if (l.score) score = l.score;
+    if (l.world) setWorld(l.world);
     renderLobby(); updateScreens();
   });
   socket.on('snap', (s) => {
@@ -463,7 +488,7 @@
     for (const p of players.values()) {
       if (p.id === myId || !p.alive || !p.inRound || p.team === mt) continue;
       const d = Math.hypot(p.rx - me.x, p.ry - me.y);
-      if (d > 26 || !BB.los(me.x, me.y, p.rx, p.ry)) continue;
+      if (d > 26 || !WLD.sees(me.x, me.y, p.rx, p.ry)) continue;
       const tol = Math.max(0.1, 0.85 / d) * power;
       const da = Math.abs(angDiff(Math.atan2(p.ry - me.y, p.rx - me.x), me.a));
       if (da / tol < bs) { bs = da / tol; best = p; }
@@ -496,7 +521,7 @@
     if (me.moving) {
       const sp = (me.running ? SPEED.run : SPEED.walk) * W.speed * dt / Math.max(1, len);
       const ca = Math.cos(me.a), sa = Math.sin(me.a);
-      BB.move(me, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp);
+      WLD.move(me, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp);
       me.bob += dt * (me.running ? 13 : 9);
     }
     let hold = false;
@@ -518,6 +543,7 @@
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].t > 350) puffs.splice(i, 1);
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
+    { const tz0 = WLD.floorAt(me.x, me.y) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 8)); }   // siper/basamakta göz yüksekliği
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
     phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000);
   }
@@ -525,13 +551,15 @@
   // ============ ÇİZİM ============
   const HAZE = hex('#e6cfa2');
   function camera() {
-    if (me.alive || !me.inRound) return { x: me.x, y: me.y, a: me.a, spec: null };
+    const meZ = me.eyeZ != null ? me.eyeZ : WLD.floorAt(me.x, me.y) + BB.EYE;
+    if (me.alive || !me.inRound) return { x: me.x, y: me.y, a: me.a, z: meZ, spec: null };
     const mt = myP() && myP().team;
     const mate = [...players.values()].find((p) => p.id !== myId && p.team === mt && p.alive && p.inRound);
-    return mate ? { x: mate.rx, y: mate.ry, a: mate.ra, spec: mate } : { x: me.x, y: me.y, a: me.a, spec: null };
+    return mate ? { x: mate.rx, y: mate.ry, a: mate.ra, z: WLD.floorAt(mate.rx, mate.ry) + BB.EYE, spec: mate } : { x: me.x, y: me.y, a: me.a, z: meZ, spec: null };
   }
   // ============ ÇADIRLAR: duvar değil, eğimli damlı alçak kıl çadırlar (yükseklik alanı olarak çizilir) ============
-  const EAVE = 0.55, TBK = GRID.map((r) => r.map(() => null));
+  const EAVE = 0.55; let TBK = [];
+  function buildTents() { TBK = GRID.map((r) => r.map(() => null));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (GRID[y][x] !== 'T' || TBK[y][x]) continue;
     const st = [[x, y]], cells = [], B = {}; TBK[y][x] = B;
@@ -543,6 +571,11 @@
     B.y0 = Math.min(...cells.map((c) => c[1])); B.y1 = Math.max(...cells.map((c) => c[1])) + 1;
     B.cx = (B.x0 + B.x1) / 2; B.cy = (B.y0 + B.y1) / 2; B.hx = (B.x1 - B.x0) / 2; B.hy = (B.y1 - B.y0) / 2;
     B.ax = (B.x1 - B.x0) > (B.y1 - B.y0) ? 1 : (B.y1 - B.y0) > (B.x1 - B.x0) ? 0 : ((B.x0 + B.y0) % 4 < 2 ? 1 : 0); // mahya yönü
+  } }
+  buildTents();
+  function setWorld(id) {
+    const w = BB.WORLDS[id] || BB.WORLDS.kamp; if (w === WLD) return;
+    WLD = w; N = WLD.N; GRID = WLD.GRID; DECOR = WLD.DECOR; buildTents(); miniC = null; puffs.length = 0; me.eyeZ = null;
   }
   function tentH(B, qx, qy) {           // 0..1 (duvar yüksekliği 1): kenarlarda saçak, ortada direklerle yükselen dam
     let s = (qx - B.cx) / B.hx, t = (qy - B.cy) / B.hy, L = 2 * B.hx;
@@ -558,6 +591,72 @@
   }
   const tz = new Float32Array(RW), ttop = new Float32Array(RW), tD = [0, 0], tS = [0, 0], tB = [null, null];
 
+  // ============ YÜKSEKLİKLİ ARAZİ (Siper Hattı) ============
+  // Sütun sütun, önden arkaya: her karenin zemini kendi yüksekliğinde, yükselen kenarlarda dikey yüz.
+  // Ekranın alttan dolan kısmı (ylim) bir sonraki şeyi örter; sprite'lar bu örtme profiline göre kırpılır.
+  const FOGT = new Float32Array(1024); for (let i = 0; i < 1024; i++) FOGT[i] = Math.min(0.8, Math.pow(i / 16 / 20, 1.3));
+  const fogOf = (d) => FOGT[Math.min(1023, (d * 16) | 0)];
+  const OCC = 24, occD = new Float32Array(RW * OCC), occY = new Float32Array(RW * OCC), occN = new Uint8Array(RW);
+  const ylimAt = (x, d) => { let y = RH; const o = x * OCC; for (let i = 0, n = occN[x]; i < n && occD[o + i] <= d; i++) y = occY[o + i]; return y; };
+  function renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY) {
+    const FH = WLD.FH, FT = { S: T.duck, a: T.duck, F: T.plank, 1: T.duck, 2: T.floorRamp, c: T.crater };
+    for (let x = 0; x < RW; x++) {
+      const cx = 2 * x / RW - 1, rdx = dirX + plX * cx, rdy = dirY + plY * cx;
+      let mx = cam.x | 0, my = cam.y | 0;
+      const ddx = Math.abs(1 / (rdx || 1e-9)), ddy = Math.abs(1 / (rdy || 1e-9));
+      let sx, sy, tdx, tdy;
+      if (rdx < 0) { sx = -1; tdx = (cam.x - mx) * ddx; } else { sx = 1; tdx = (mx + 1 - cam.x) * ddx; }
+      if (rdy < 0) { sy = -1; tdy = (cam.y - my) * ddy; } else { sy = 1; tdy = (my + 1 - cam.y) * ddy; }
+      let ylim = RH, curH = FH[my * N + mx], curC = GRID[my][mx], dPrev = 1e-3, side = 0, n = 0;
+      zbuf[x] = 64; tz[x] = 1e9; ttop[x] = RH;
+      for (let i = 0; i < 96 && ylim > 0; i++) {
+        let dOut;
+        if (tdx < tdy) { dOut = tdx; tdx += ddx; mx += sx; side = 0; } else { dOut = tdy; tdy += ddy; my += sy; side = 1; }
+        // bu karenin zemini (gözün altındaysa görünür)
+        if (curH < eyeZ - 1e-4) {
+          const k = (eyeZ - curH) * RH, ya = Math.max(0, Math.ceil(hor + k / dOut)), yb = Math.min(ylim, Math.ceil(hor + k / dPrev));
+          if (yb > ya) {
+            const tex = FT[curC] || T.floorSand, kk = curH < -0.6 ? 0.8 : curH < -0.1 ? 0.9 : 1;
+            for (let y = ya; y < yb; y++) {
+              const rd = k / (y - hor), fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
+              buf[y * RW + x] = shadePx(tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)], kk, fogOf(rd), false);
+            }
+            ylim = ya;
+          }
+        }
+        const c = mx < 0 || my < 0 || mx >= N || my >= N ? '#' : GRID[my][mx];
+        let wx = side === 0 ? cam.y + dOut * rdy : cam.x + dOut * rdx; wx -= Math.floor(wx);
+        let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
+        const unit = RH / dOut, fog = fogOf(dOut), kS = side ? 0.78 : 1;
+        if (c === '#' || c === 'R' || c === 'D' || c === 'M' || c === 'T') {   // duvar: yer seviyesinde durur (boyu 1); altı toprak
+          const wt = c === 'R' ? T.rock : T.sand, ya = Math.max(0, Math.ceil(hor + (eyeZ - 1) * unit)), yb = Math.min(ylim, Math.ceil(hor + (eyeZ - curH) * unit));
+          for (let y = ya; y < yb; y++) {
+            const z = eyeZ - (y - hor) / unit;
+            buf[y * RW + x] = z >= 0 ? shadePx(wt.d[(((1 - z) * 32) & 31) * 32 + tx], kS, fog, false) : shadePx(T.revet.d[(clamp((-z / 0.9 * 32) | 0, 8, 31)) * 32 + tx], kS * 0.85, fog, false);
+          }
+          if (yb > ya) ylim = ya;
+          zbuf[x] = dOut;
+          if (n < OCC) { occD[x * OCC + n] = dOut; occY[x * OCC + n] = ylim; n++; }
+          break;
+        }
+        const nh = FH[my * N + mx];
+        if (nh > curH + 1e-4) {   // yükselen kenar: siper duvarı / basamak yüzü / çukur kenarı
+          const ya = Math.max(0, Math.ceil(hor + (eyeZ - nh) * unit)), yb = Math.min(ylim, Math.ceil(hor + (eyeZ - curH) * unit));
+          const tex = c === 'F' ? T.plank : (c === 'c' || curC === 'c') ? T.crater : nh >= -0.05 ? T.revet : T.plank;
+          for (let y = ya; y < yb; y++) {
+            const z = eyeZ - (y - hor) / unit, ty = clamp(((nh - z) / 0.9 * 32) | 0, 0, 31);
+            buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], kS * 0.9, fog, false);
+          }
+          if (yb > ya) ylim = ya;
+        }
+        if (n < OCC) { occD[x * OCC + n] = dOut; occY[x * OCC + n] = ylim; n++; }
+        curH = nh; curC = c; dPrev = dOut;
+        if (dOut > 48) break;
+      }
+      occN[x] = n;
+    }
+  }
+
   function shadePx(c, k, fogF, under) {
     let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
     if (under) { r = r * k; g = g * k * 0.92; b = b * k * 0.8; }
@@ -568,7 +667,7 @@
   function render(now) {
     const inGame = !!myId && phase !== 'lobby';
     const cam = inGame ? camera() : { x: 16 + Math.cos(now / 9000) * 9, y: 16 + Math.sin(now / 9000) * 9, a: now / 9000 + Math.PI * 0.75, spec: null };
-    const camCell = BB.cell(cam.x, cam.y);
+    const camCell = WLD.cell(cam.x, cam.y);
     const dirX = Math.cos(cam.a), dirY = Math.sin(cam.a), plX = -dirY * PLANE, plY = dirX * PLANE;
     const bobY = cam === null ? 0 : (me.moving && !cam.spec ? Math.abs(Math.sin(me.bob)) * (me.running ? 3 : 2) : 0);
     const dip = camCell === 'r' ? -4 : 0;
@@ -579,6 +678,9 @@
       const sx = ((((ra / (2 * Math.PI)) % 1) + 1) % 1 * SKY_W) | 0;
       for (let y = 0; y <= hor && y < RH; y++) { const sy = clamp(y + SKY_HOR - hor, 0, SKY_H - 1); buf[y * RW + x] = SKY.d[sy * SKY_W + sx]; }
     }
+    const eyeZ = cam.z != null ? cam.z : 0.5;
+    if (WLD.heights) renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY);
+    else {
     // zemin + tavan
     const rx0 = dirX - plX, ry0 = dirY - plY, rx1 = dirX + plX, ry1 = dirY + plY;
     for (let y = hor + 1; y < RH; y++) {
@@ -654,6 +756,7 @@
         if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
       }
     }
+    }
     // sprite'lar
     const sprites = [];
     for (const d of DECOR) sprites.push({ x: d.x, y: d.y, t: DEC[d.k].t, h: DEC[d.k].h, glow: DEC[d.k].glow });
@@ -681,15 +784,15 @@
       if (s.ty <= 0.15) continue;
       const scx = (RW / 2) * (1 + s.tx / s.ty / PLANE);
       const sh = (RH * s.h) / s.ty, sw = sh * s.t.w / s.t.h;
-      const bottom = hor + (0.5 * RH) / s.ty - (s.z || 0) * RH / s.ty, top = bottom - sh;
+      const bottom = hor + (eyeZ - (WLD.heights ? WLD.floorAt(s.x, s.y) : 0) - (s.z || 0)) * RH / s.ty, top = bottom - sh;
       const x0 = Math.max(0, (scx - sw / 2) | 0), x1 = Math.min(RW, (scx + sw / 2) | 0);
       const y0 = Math.max(0, top | 0), y1 = Math.min(RH, bottom | 0);
-      const under = BB.cell(s.x, s.y) === 'u';
+      const under = WLD.cell(s.x, s.y) === 'u';
       const k = s.glow ? 1 : under ? Math.max(0.15, 0.95 - s.ty * 0.1) : 1, fog = s.glow || under ? 0 : Math.min(0.75, Math.pow(s.ty / 20, 1.3));
       let seen = false;
       for (let x = x0; x < x1; x++) {
         if (s.ty >= zbuf[x]) continue;
-        const yLim = s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
+        const yLim = WLD.heights ? Math.min(y1, ylimAt(x, s.ty)) : s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
         if (yLim <= y0) continue;
         seen = true;
         let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
@@ -820,7 +923,7 @@
   let miniC = null;
   function minimapBase() {
     const c = document.createElement('canvas'); c.width = N; c.height = N; const g = c.getContext('2d');
-    const col = { '#': '#a8783e', D: '#c9925a', R: '#7a5c46', T: '#2f2622', M: '#9a7040', u: '#4a3020', r: '#b08850', '.': '#e0b070' };
+    const col = { '#': '#a8783e', D: '#c9925a', R: '#7a5c46', T: '#2f2622', M: '#9a7040', u: '#4a3020', r: '#b08850', '.': '#e0b070', S: '#5a4430', F: '#7e6242', 1: '#8a6a48', 2: '#a07a52', c: '#c8955a' };
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { g.fillStyle = col[GRID[y][x]] || '#e0b070'; g.fillRect(x, y, 1, 1); }
     return c;
   }
