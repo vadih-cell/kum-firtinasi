@@ -9,11 +9,11 @@ const crypto = require('crypto');
 // Admin: oyuna gizli şifre nickiyle girilir; ekranda "Keserci" görünür. Repoda şifrenin kendisi değil, özeti durur.
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const ADMIN_NAME = 'Keserci';
-const ADMIN_PASS_HASH = process.env.ADMIN_PASS ? sha(process.env.ADMIN_PASS.trim().toLowerCase()) : 'ba2828913b4c6938c82771ca1e4b75193b5a497a7335941580eb66c09273d49b';
+const ADMIN_PASS_HASH = process.env.ADMIN_PASS ? sha(process.env.ADMIN_PASS.trim().toLowerCase()) : 'be1ddb345d6f237c0d5f9634044af59ef9439b05a569f631fe5785e28e591411';
 const isAdminNick = (n) => typeof n === 'string' && n.length > 0 && n.length < 60 &&
   crypto.timingSafeEqual(Buffer.from(sha(n.trim().toLowerCase())), Buffer.from(ADMIN_PASS_HASH));
-// Başkası kendine "Keserci" adını veremez
-const publicNick = (n) => { const c = String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi'; return c.toLocaleLowerCase('tr') === 'keserci' ? 'Bedevi' : c; };
+// Başkası kendine "Keserci" adını veremez; "Keserci" ile başlayan her isim (yanlış yazılmış şifre dahil) herkese "Bedevi" görünür
+const publicNick = (n) => { const c = String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi'; return /^keserc[iı]/.test(c.toLocaleLowerCase('tr')) ? 'Bedevi' : c; };
 const CLOSED = 'Şimdilik oyunu sadece Keserci kuruyor. Davet linkiyle katılabilirsin.';
 
 const app = express();
