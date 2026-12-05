@@ -78,6 +78,24 @@
       for (let y = 10; y < 32; y += 5) { g.fillStyle = '#7e5c38'; g.fillRect(0, y, 32, 3); g.fillStyle = '#946e46'; g.fillRect(0, y, 32, 1); g.fillStyle = '#4a321e'; g.fillRect(0, y + 3, 32, 1); }
       g.fillStyle = '#4a321e'; g.fillRect(9, 8, 2, 24); g.fillRect(25, 8, 2, 24); }),
     crater: canvasTex(32, 32, (g) => { g.fillStyle = '#b8895a'; g.fillRect(0, 0, 32, 32); noise(g, 32, 32, ['#a47a4c', '#c89868', '#8a643e', '#5a4430'], 220); }),
+    // kum torbası duvarı: torbalar gerçekten üst üste oturur (üstteki torba alttakilerin arasındaki oluğa basar), aralık yok, sadece altında gölge
+    bagFace: canvasTex(32, 32, (g) => { g.fillStyle = '#4e3c26'; g.fillRect(0, 0, 32, 32);
+      const sh = [[2, 12, '#d8c290'], [1, 14, '#ccb482'], [0, 16, '#c2aa78'], [0, 16, '#b8a070'], [0, 16, '#ae9668'], [0, 16, '#a28a5e'], [1, 14, '#927a50'], [2, 12, '#7e6842']];
+      for (let r = 3; r >= 0; r--) { const y = r * 8, off = (r % 2) * 8;
+        for (let x = -16 + off; x < 32; x += 16) {
+          sh.forEach(([o, w, c], k) => { g.fillStyle = c; g.fillRect(x + o, y + k, w, 1); });
+          g.fillStyle = '#6a5636'; g.fillRect(x + 4, y + 8, 8, 1);                                // alttaki torbaya düşen gölge
+          g.fillStyle = '#8a7450'; g.fillRect(x + 15, y + 2, 1, 4); g.fillStyle = '#d0b886'; g.fillRect(x, y + 2, 1, 3);   // sağ kenar gölge, sol kenar ışık
+          g.fillStyle = '#9a8258'; g.fillRect(x + 6, y + 3, 4, 1);                                // bez kırışığı
+          g.fillStyle = '#76603c'; g.fillRect(x + 14, y + 3, 1, 2);                               // bağ
+        } } }),
+    bagTop: canvasTex(32, 32, (g) => { g.fillStyle = '#5e4a30'; g.fillRect(0, 0, 32, 32);
+      for (let r = 0; r < 4; r++) { const y = r * 8, off = (r % 2) * 8;
+        for (let x = -16 + off; x < 32; x += 16) {
+          g.fillStyle = '#b49c6c'; g.fillRect(x + 1, y + 1, 14, 6); g.fillRect(x + 2, y, 12, 8);
+          g.fillStyle = '#ccb482'; g.fillRect(x + 3, y + 1, 9, 3); g.fillStyle = '#dcc694'; g.fillRect(x + 4, y + 2, 5, 1);
+          g.fillStyle = '#8e7852'; g.fillRect(x + 2, y + 7, 12, 1); g.fillRect(x + 14, y + 2, 1, 5);
+        } } }),
   };
 
   // Gökyüzü panoraması (360°)
@@ -658,7 +676,7 @@
   const OCC = 24, occD = new Float32Array(RW * OCC), occY = new Float32Array(RW * OCC), occN = new Uint8Array(RW);
   const ylimAt = (x, d) => { let y = RH; const o = x * OCC; for (let i = 0, n = occN[x]; i < n && occD[o + i] <= d; i++) y = occY[o + i]; return y; };
   function renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY) {
-    const FH = WLD.FH, FT = { S: T.duck, a: T.duck, F: T.plank, 1: T.duck, 2: T.floorRamp, c: T.crater };
+    const FH = WLD.FH, FT = { S: T.duck, a: T.duck, F: T.plank, 1: T.duck, 2: T.floorRamp, c: T.crater, K: T.bagTop };
     for (let x = 0; x < RW; x++) {
       const cx = 2 * x / RW - 1, rdx = dirX + plX * cx, rdy = dirY + plY * cx;
       let mx = cam.x | 0, my = cam.y | 0;
@@ -699,7 +717,17 @@
           break;
         }
         const nh = FH[my * N + mx];
-        if (nh > curH + 1e-4) {   // yükselen kenar: siper duvarı / basamak yüzü / çukur kenarı
+        if (nh > curH + 1e-4 && c === 'K') {   // kum torbası duvarı: üst kenar torbaların yuvarlağını izler
+          const topH = nh - 0.07 * (1 - Math.sqrt(Math.sin(Math.PI * ((wx * 2) % 1)))), kH = nh;
+          const ya = Math.max(0, Math.ceil(hor + (eyeZ - topH) * unit)), yb = Math.min(ylim, Math.ceil(hor + (eyeZ - curH) * unit));
+          const txb = ((wx * 32) | 0) & 31;
+          for (let y = ya; y < yb; y++) {
+            const z = eyeZ - (y - hor) / unit;
+            buf[y * RW + x] = z >= 0 ? shadePx(T.bagFace.d[clamp(((kH - z) / kH * 32) | 0, 0, 31) * 32 + txb], kS, fog, false)
+              : shadePx(T.revet.d[clamp((-z / 0.9 * 32) | 0, 8, 31) * 32 + tx], kS * 0.85, fog, false);
+          }
+          if (yb > ya) ylim = ya;
+        } else if (nh > curH + 1e-4) {   // yükselen kenar: siper duvarı / basamak yüzü / çukur kenarı
           const ya = Math.max(0, Math.ceil(hor + (eyeZ - nh) * unit)), yb = Math.min(ylim, Math.ceil(hor + (eyeZ - curH) * unit));
           const tex = c === 'F' ? T.plank : (c === 'c' || curC === 'c') ? T.crater : nh >= -0.05 ? T.revet : T.plank;
           for (let y = ya; y < yb; y++) {
@@ -1026,7 +1054,7 @@
   let miniC = null;
   function minimapBase() {
     const c = document.createElement('canvas'); c.width = N; c.height = N; const g = c.getContext('2d');
-    const col = { '#': '#a8783e', D: '#c9925a', R: '#7a5c46', T: '#2f2622', M: '#9a7040', u: '#4a3020', r: '#b08850', '.': '#e0b070', S: '#5a4430', F: '#7e6242', 1: '#8a6a48', 2: '#a07a52', c: '#c8955a' };
+    const col = { '#': '#a8783e', D: '#c9925a', R: '#7a5c46', T: '#2f2622', M: '#9a7040', u: '#4a3020', r: '#b08850', '.': '#e0b070', S: '#5a4430', F: '#7e6242', 1: '#8a6a48', 2: '#a07a52', c: '#c8955a', K: '#b49c6c' };
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { g.fillStyle = col[GRID[y][x]] || '#e0b070'; g.fillRect(x, y, 1, 1); }
     return c;
   }

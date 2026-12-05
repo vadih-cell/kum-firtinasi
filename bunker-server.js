@@ -149,9 +149,10 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const ox = v.x - x, oy = v.y - y, t = ox * dx + oy * dy;
       if (t <= 0 || t >= bd) continue;
       const perp = Math.abs(ox * dy - oy * dx);
-      if (perp < 0.38) {   // merminin hedefin yanından geçtiği noktaya göz hizasından 3B görüş: siper/çukurdakini toprak saklar
+      if (perp < 0.38) {   // görünen vücut oranı kadar isabet şansı: kum torbası/siper/tepe arkasındakinin bir kısmı saklanır
         const ze = wd.floorAt(x, y) + B.EYE, px = x + dx * t, py = y + dy * t, zb = wd.floorAt(v.x, v.y);
-        if (wd.los3(x, y, ze, px, py, zb + 0.72) || wd.los3(x, y, ze, px, py, zb + 0.45)) { bd = t; best = v; }
+        let vis = 0; for (const hz of [0.15, 0.35, 0.55, 0.75]) if (wd.los3(x, y, ze, px, py, zb + hz)) vis++;
+        if (vis === 4 || (vis > 0 && Math.random() < vis / 4)) { bd = t; best = v; }
       }
     }
     fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: wn, hit: best ? best.id : null });

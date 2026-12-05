@@ -49,7 +49,7 @@
 
   // ---------- Siper Hattı (1. Dünya Savaşı cephesi) ----------
   // # sınır · R yıkıntı/kaya · . yer (0) · S siper tabanı (−0,9) · F ateş basamağı (−0,4)
-  // 1/2 sipere inen rampa (−0,6/−0,3) · c mermi çukuru (−0,35) · a doğma noktası (siper tabanında)
+  // 1/2 sipere inen rampa (−0,6/−0,3) · c mermi çukuru (−0,35) · K kum torbası duvarı (+0,45) · a doğma noktası (siper tabanında)
   const SIPER_LEFT = [
     '################',
     '#...............',
@@ -70,9 +70,9 @@
     '#....SS.........',
     '#....SF.....c...',
     '#....SF....ccc..',
-    '#....aF.....c...',
-    '#....SF.........',
-    '#....SF.........',
+    '#....aF...KKc...',
+    '#....SF....K....',
+    '#....SF...KK....',
     '#....SF.....RR..',
     '#....SSF....RR..',
     '#.....SF........',
@@ -222,7 +222,7 @@
     kamp: makeWorld({ id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     siper: makeWorld({ id: 'siper', name: 'Siper Hattı', left: SIPER_LEFT, decorL: SIPER_DECOR_L, spawnCell: () => 'S',
-      floor: { S: -0.9, F: -0.4, 1: -0.6, 2: -0.3, c: -0.35 }, climb: 1 }),   // siperin üstü açık her yerinden çıkılır
+      floor: { S: -0.9, F: -0.4, 1: -0.6, 2: -0.3, c: -0.35, K: 0.45 }, climb: 1 }),   // kum torbası göz hizasının (0,5) hemen altında: üstünden bakılır, gövde korunur   // siperin üstü açık her yerinden çıkılır
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
   };
   const K = WORLDS.kamp;   // eski kod için: varsayılan dünya
