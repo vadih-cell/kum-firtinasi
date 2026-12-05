@@ -38,6 +38,14 @@
       g.fillStyle = '#e8dcc0'; for (let x = 0; x < 32; x += 4) g.fillRect(x, 26, 2, 2);
       g.fillStyle = '#5a463a'; g.fillRect(0, 28, 32, 4); g.fillStyle = '#c8a070'; g.fillRect(0, 30, 32, 2);
       g.fillStyle = '#9a8060'; for (let i = 0; i < 14; i++) g.fillRect(4 + i, i * 2, 1, 1); }),
+    // Bedevi kıl çadırı yan perdesi: üstte kırmızı-beyaz dokuma şerit (sâha), keçi kılı koyu kumaş, altta toz
+    tentSide: canvasTex(32, 32, (g) => { g.fillStyle = '#2c2420'; g.fillRect(0, 0, 32, 32);
+      g.fillStyle = '#3a2f29'; for (let y = 8; y < 29; y += 4) g.fillRect(0, y, 32, 1);
+      g.fillStyle = '#241c18'; g.fillRect(15, 6, 1, 26); g.fillRect(31, 6, 1, 26);
+      g.fillStyle = '#d8ccb0'; g.fillRect(0, 1, 32, 4); g.fillStyle = '#1e1814'; g.fillRect(0, 0, 32, 1); g.fillRect(0, 5, 32, 1);
+      g.fillStyle = '#a83a2a'; for (let x = 0; x < 32; x += 4) { g.fillRect(x, 4, 3, 1); g.fillRect(x + 1, 3, 1, 1); g.fillRect(x + 1, 2, 1, 1); }
+      g.fillStyle = '#1e1814'; for (let x = 2; x < 32; x += 4) g.fillRect(x + 1, 2, 1, 1);
+      g.fillStyle = '#6a5440'; g.fillRect(0, 29, 32, 3); g.fillStyle = '#8a7058'; for (let x = 0; x < 32; x += 3) g.fillRect(x, 29, 1, 1); }),
     mound: canvasTex(32, 32, (g) => { g.fillStyle = '#cf9a58'; g.fillRect(0, 0, 32, 32); g.fillStyle = '#e6b672'; g.fillRect(0, 0, 32, 6);
       noise(g, 32, 32, ['#dcaa68', '#b9864a'], 80);
       g.fillStyle = '#5a3a20'; g.fillRect(5, 12, 3, 3); g.fillRect(22, 12, 3, 3);
@@ -522,6 +530,34 @@
     const mate = [...players.values()].find((p) => p.id !== myId && p.team === mt && p.alive && p.inRound);
     return mate ? { x: mate.rx, y: mate.ry, a: mate.ra, spec: mate } : { x: me.x, y: me.y, a: me.a, spec: null };
   }
+  // ============ ÇADIRLAR: duvar değil, eğimli damlı alçak kıl çadırlar (yükseklik alanı olarak çizilir) ============
+  const EAVE = 0.55, TBK = GRID.map((r) => r.map(() => null));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (GRID[y][x] !== 'T' || TBK[y][x]) continue;
+    const st = [[x, y]], cells = [], B = {}; TBK[y][x] = B;
+    while (st.length) {
+      const [a, b] = st.pop(); cells.push([a, b]);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = a + dx, ny = b + dy; if (nx >= 0 && ny >= 0 && nx < N && ny < N && GRID[ny][nx] === 'T' && !TBK[ny][nx]) { TBK[ny][nx] = B; st.push([nx, ny]); } }
+    }
+    B.x0 = Math.min(...cells.map((c) => c[0])); B.x1 = Math.max(...cells.map((c) => c[0])) + 1;
+    B.y0 = Math.min(...cells.map((c) => c[1])); B.y1 = Math.max(...cells.map((c) => c[1])) + 1;
+    B.cx = (B.x0 + B.x1) / 2; B.cy = (B.y0 + B.y1) / 2; B.hx = (B.x1 - B.x0) / 2; B.hy = (B.y1 - B.y0) / 2;
+    B.ax = (B.x1 - B.x0) > (B.y1 - B.y0) ? 1 : (B.y1 - B.y0) > (B.x1 - B.x0) ? 0 : ((B.x0 + B.y0) % 4 < 2 ? 1 : 0); // mahya yönü
+  }
+  function tentH(B, qx, qy) {           // 0..1 (duvar yüksekliği 1): kenarlarda saçak, ortada direklerle yükselen dam
+    let s = (qx - B.cx) / B.hx, t = (qy - B.cy) / B.hy, L = 2 * B.hx;
+    if (!B.ax) { s = (qy - B.cy) / B.hy; t = (qx - B.cx) / B.hx; L = 2 * B.hy; }
+    const along = (s + 1) * L / 2, ridge = 0.86 + 0.12 * Math.cos(2 * Math.PI * (along - 0.5));
+    return EAVE + (ridge - EAVE) * Math.min(1, (1 - Math.abs(t)) * 1.15) * Math.min(1, (1 - Math.abs(s)) * L * 1.2);
+  }
+  const ROOF = [pack(58, 47, 41), pack(70, 57, 48), pack(40, 32, 28)];
+  function roofPx(B, qx, qy, dd) {
+    const t = B.ax ? (qy - B.cy) / B.hy : (qx - B.cx) / B.hx, w = B.ax ? qy : qx;
+    const c = Math.abs(t) < 0.06 ? ROOF[2] : ROOF[((w * 5) | 0) & 1];
+    return shadePx(c, t < 0 ? 1.18 : 0.78, Math.min(0.8, Math.pow(dd / 20, 1.3)), false);
+  }
+  const tz = new Float32Array(RW), ttop = new Float32Array(RW), tD = [0, 0], tS = [0, 0], tB = [null, null];
+
   function shadePx(c, k, fogF, under) {
     let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
     if (under) { r = r * k; g = g * k * 0.92; b = b * k * 0.8; }
@@ -569,23 +605,54 @@
       let sx, sy, tdx, tdy;
       if (rdx < 0) { sx = -1; tdx = (cam.x - mx) * ddx; } else { sx = 1; tdx = (mx + 1 - cam.x) * ddx; }
       if (rdy < 0) { sy = -1; tdy = (cam.y - my) * ddy; } else { sy = 1; tdy = (my + 1 - cam.y) * ddy; }
-      let side = 0, c = '.', from = camCell, hit = false;
+      let side = 0, c = '.', from = camCell, hit = false, nT = 0;
       for (let i = 0; i < 64; i++) {
         from = mx >= 0 && my >= 0 && mx < N && my < N ? GRID[my][mx] : '#';
         if (tdx < tdy) { tdx += ddx; mx += sx; side = 0; } else { tdy += ddy; my += sy; side = 1; }
         c = mx >= 0 && my >= 0 && mx < N && my < N ? GRID[my][mx] : '#';
-        if (c === '#' || c === 'D' || c === 'R' || c === 'T' || c === 'M') { hit = true; break; }
+        if (c === 'T') {   // çadır alçak: arkası görünür, ışın devam eder
+          const B = TBK[my][mx];
+          if (nT < 2 && (nT === 0 || tB[nT - 1] !== B)) { tD[nT] = side === 0 ? tdx - ddx : tdy - ddy; tS[nT] = side; tB[nT] = B; nT++; }
+          continue;
+        }
+        if (c === '#' || c === 'D' || c === 'R' || c === 'M') { hit = true; break; }
       }
       const pd = hit ? (side === 0 ? tdx - ddx : tdy - ddy) : 64;
-      zbuf[x] = pd;
-      if (!hit) continue;
-      let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
-      let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
-      const under = c === 'M' && from === 'u';
-      const tex = c === 'R' ? T.rock : c === 'T' ? T.tent : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
-      const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
-      const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
-      for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); }
+      zbuf[x] = pd; tz[x] = 1e9; ttop[x] = RH;
+      if (hit) {
+        let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
+        let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
+        const under = c === 'M' && from === 'u';
+        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
+        const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
+        const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
+        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); }
+      }
+      for (let n = nT - 1; n >= 0; n--) {
+        const B = tB[n], d0 = tD[n], sd = tS[n];
+        // yan perde: zeminden saçağa
+        const ex = cam.x + rdx * d0, ey = cam.y + rdy * d0, fog0 = Math.min(0.8, Math.pow(d0 / 20, 1.3));
+        let wx = sd === 0 ? ey : ex; wx -= Math.floor(wx);
+        let tx = (wx * 32) | 0; if ((sd === 0 && rdx > 0) || (sd === 1 && rdy < 0)) tx = 31 - tx;
+        const unit = RH / d0, yb = hor + 0.5 * unit, ye = yb - EAVE * unit;
+        for (let y = Math.max(0, Math.ceil(ye)), yEnd = Math.min(RH, Math.ceil(yb)); y < yEnd; y++) {
+          const ty = clamp(((yb - y) / (EAVE * unit) * 32) | 0, 0, 31);
+          buf[y * RW + x] = shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false);
+        }
+        // dam: çadırın içinden yürüyerek önden arkaya, görünür en üst sınırı yükselterek
+        let topY = ye; const stp = 0.025;
+        for (let dd = d0 + stp, lim = d0 + 4; dd < lim; dd += stp) {
+          const qx = cam.x + rdx * dd, qy = cam.y + rdy * dd;
+          if (qx < B.x0 || qx >= B.x1 || qy < B.y0 || qy >= B.y1) break;
+          const yy = hor + (0.5 - tentH(B, qx, qy)) * RH / dd;
+          if (yy < topY) {
+            const col = roofPx(B, qx, qy, dd);
+            for (let y = Math.max(0, Math.ceil(yy)), yEnd = Math.min(RH, Math.ceil(topY)); y < yEnd; y++) buf[y * RW + x] = col;
+            topY = yy;
+          }
+        }
+        if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
+      }
     }
     // sprite'lar
     const sprites = [];
@@ -622,9 +689,11 @@
       let seen = false;
       for (let x = x0; x < x1; x++) {
         if (s.ty >= zbuf[x]) continue;
+        const yLim = s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
+        if (yLim <= y0) continue;
         seen = true;
         let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
-        for (let y = y0; y < y1; y++) {
+        for (let y = y0; y < yLim; y++) {
           const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx];
           if ((c >>> 24) > 128) buf[y * RW + x] = shadePx(c, k, fog, under && !s.glow);
         }
