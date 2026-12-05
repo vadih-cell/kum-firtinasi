@@ -121,6 +121,16 @@
     cali: { h: 0.3, t: canvasTex(20, 10, (g) => { g.fillStyle = '#8a7a4a'; for (let i = 0; i < 16; i++) g.fillRect(2 + i, 3 + ((i * 7) % 5), 1, 7 - ((i * 7) % 5)); g.fillStyle = '#a8965a'; for (let i = 0; i < 6; i++) g.fillRect(3 + i * 3, 2 + (i % 2), 1, 2); }) },
     tas: { h: 0.22, t: canvasTex(16, 9, (g) => { g.fillStyle = '#8a7058'; g.beginPath(); g.ellipse(8, 5, 8, 4.5, 0, 0, 7); g.fill(); g.fillStyle = '#aa8e70'; g.fillRect(4, 2, 6, 1); }) },
     fener: { h: 0.6, t: canvasTex(8, 20, (g) => { g.fillStyle = '#5a3a1e'; g.fillRect(3, 6, 2, 14); g.fillStyle = '#2a1a10'; g.fillRect(1, 0, 6, 1); g.fillRect(1, 7, 6, 1); g.fillStyle = '#ffd27a'; g.fillRect(2, 1, 4, 6); g.fillStyle = '#fff3c4'; g.fillRect(3, 2, 2, 3); }), glow: true },
+    maxim: { h: 0.42, t: canvasTex(44, 22, (g) => {   // kızaklı Maxim, yandan
+      g.fillStyle = '#3a3830'; g.fillRect(6, 17, 30, 2); g.fillRect(9, 12, 2, 6); g.fillRect(30, 12, 2, 6);            // kızak ve ayaklar
+      g.fillStyle = '#26241e'; for (const x of [10, 31]) { g.beginPath(); g.arc(x, 18.5, 3, 0, 7); g.fill(); }
+      g.fillStyle = '#6e7068'; g.fillRect(14, 6, 24, 6); g.fillStyle = '#9a9c94'; g.fillRect(14, 6, 24, 1);              // su ceketi
+      g.fillStyle = '#4a4c44'; for (const x of [18, 26, 34]) g.fillRect(x, 6, 1, 6);
+      g.fillStyle = '#3a3c36'; g.fillRect(38, 8, 5, 2);                                                                  // namlu ucu
+      g.fillStyle = '#4c4e48'; g.fillRect(4, 5, 11, 8); g.fillStyle = '#62645c'; g.fillRect(4, 5, 11, 1);                // gövde
+      g.fillStyle = '#6a4a2e'; g.fillRect(1, 6, 3, 2); g.fillRect(1, 10, 3, 2);                                          // kürek kabzalar
+      g.fillStyle = '#c9a03a'; for (let i = 0; i < 6; i++) g.fillRect(8 + i, 13 + (i % 2), 1, 3);                         // fişek şeridi
+      g.fillStyle = '#5a4a2a'; g.fillRect(16, 13, 6, 4); }) },                                                           // cephane sandığı
     tel: { h: 0.42, t: canvasTex(48, 16, (g) => { g.fillStyle = '#5a3e24';
       for (const x of [3, 23, 43]) { for (let i = 0; i < 14; i++) { g.fillRect(x - 3 + (i >> 1), 2 + i, 1, 1); g.fillRect(x + 3 - (i >> 1), 2 + i, 1, 1); } }
       g.fillStyle = '#8a8a8a'; for (let i = 0; i < 48; i++) { g.fillRect(i, 4 + Math.round(Math.sin(i * 0.9) * 2), 1, 1); g.fillRect(i, 9 + Math.round(Math.cos(i * 0.7) * 2), 1, 1); }
@@ -217,6 +227,7 @@
     hit: () => tone(190, 70, 0.09, 'square', 0.12), die: () => tone(320, 50, 0.4, 'sawtooth', 0.12),
     beep: (hi) => tone(hi ? 880 : 520, hi ? 1100 : 520, 0.14, 'square', 0.08),
     win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, 0.16, 'square', 0.08), i * 120)),
+    mitralyoz: (v) => { snd(0.1, 2000, 'lowpass', 0.42 * v, 260); tone(120, 45, 0.07, 'square', 0.09 * v); },
     bolt: () => { snd(0.05, 3000, 'highpass', 0.15); setTimeout(() => snd(0.05, 2500, 'highpass', 0.15), 160); },
   };
 
@@ -250,7 +261,7 @@
     if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; $('nick').focus(); return; }
     store.set('kf_nick', nick); $('nick').blur(); step(2);
   }
-  let soloWorld = store.get('kf_world') === 'siper' ? 'siper' : 'kamp';
+  let soloWorld = ['siper', 'demo'].includes(store.get('kf_world')) ? store.get('kf_world') : 'kamp';
   const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
   for (const b of document.querySelectorAll('#worldPick button')) b.onclick = () => { soloWorld = b.dataset.w; store.set('kf_world', soloWorld); paintWorldPick(); };
   paintWorldPick();
@@ -307,7 +318,8 @@
   $('joinA').onclick = () => socket.emit('choose', { team: 'A' }); $('joinB').onclick = () => socket.emit('choose', { team: 'B' });
   $('botA').onclick = () => socket.emit('addBot', { team: 'A' }); $('botB').onclick = () => socket.emit('addBot', { team: 'B' });
   $('botLv').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
-  $('worldBtn').onclick = () => socket.emit('world', { id: WLD.id === 'kamp' ? 'siper' : 'kamp' });
+  const WORLD_ORDER = ['kamp', 'siper', 'demo'];
+  $('worldBtn').onclick = () => socket.emit('world', { id: WORLD_ORDER[(WORLD_ORDER.indexOf(WLD.id) + 1) % WORLD_ORDER.length] });
   $('btnSound').onclick = () => { muted = !muted; store.set('bb_mute', muted ? '1' : '0'); $('btnSound').textContent = muted ? '🔇' : '🔊'; };
   $('btnSound').textContent = muted ? '🔇' : '🔊';
   $('btnFull').onclick = () => tryFull(true);
@@ -407,7 +419,7 @@
     round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0;
     for (const [id, s] of Object.entries(r.spawns)) {
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
-      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, alive: true, inRound: true, hp: 100 });
+      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, alive: true, inRound: true, hp: 100, mount: null });
       else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); }
     }
     if (!r.spawns[myId]) { me.alive = false; me.inRound = false; }
@@ -428,9 +440,9 @@
     else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } if (e.by === myId) { hitT = now; tone(1400, 1800, 0.05, 'square', 0.06); } }
     else if (e.t === 'die') {
       const p = P(e.id); p.alive = false;
-      if (e.id === myId) { me.alive = false; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
+      if (e.id === myId) { me.alive = false; me.mount = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
       SFX.die();
-      const kp = players.get(e.by), w = WEAPONS[e.w] || {};
+      const kp = players.get(e.by), w = WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : {});
       const model = kp ? w.models && w.models[kp.team === 'B' ? 1 : 0] : '';
       feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
@@ -543,7 +555,9 @@
     }
     if (me.alive) me.a += turnAcc;
     turnAcc = 0;
-    const W = WEAPONS[(myP() || {}).w || 'tufek'];
+    const mgM = me.mount != null ? WLD.MGS[me.mount] : null;
+    if (mgM) { fwd = 0; str = 0; me.a = mgM.a + clamp(angDiff(me.a, mgM.a), -1.3, 1.3); }   // yuvada: yürünmez, ±75° döner
+    const W = mgM ? BB.MG : WEAPONS[(myP() || {}).w || 'tufek'];
     const len = Math.hypot(fwd, str);
     me.moving = canMove && len > 0.05; me.running = me.moving && run && fwd > 0.3;
     if (me.moving) {
@@ -559,9 +573,9 @@
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
       const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
       socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
-      const pw = (myP() || {}).w || 'tufek';
+      const pw = mgM ? 'mitralyoz' : (myP() || {}).w || 'tufek';
       (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380); if (pw === 'tekatim') setTimeout(SFX.bolt, 900);
-      shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);
+      shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' || pw === 'mitralyoz' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);
     }
     if (me.alive && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0 }); }
     for (const p of players.values()) {
@@ -574,7 +588,24 @@
     { const tz0 = WLD.floorAt(me.x, me.y) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
     phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000);
+    // mitralyöz yuvası: yakınındaysan "Mitralyöz" düğmesi, yuvadaysan "Bırak"
+    nearMG = -1;
+    if (me.alive && me.mount == null && (phase === 'playing' || phase === 'countdown')) WLD.MGS.forEach((m, i) => { if (Math.hypot(me.x - m.x, me.y - m.y) < 1.4) nearMG = i; });
+    const mgTxt = me.mount != null ? '✋ Bırak' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
+    if ($('btnMG').textContent !== mgTxt) $('btnMG').textContent = mgTxt;
+    $('btnMG').hidden = !mgTxt;
+    $('btnBot').hidden = !(WLD.liveBots && lobby && lobby.adminId === myId && (phase === 'playing' || phase === 'countdown'));
   }
+  let nearMG = -1;
+  function toggleMG() {
+    if (me.mount != null) { me.mount = null; socket.emit('unmount'); return; }
+    if (nearMG < 0) return;
+    const i = nearMG;
+    socket.emit('mount', { i }, (r) => { if (r && r.ok) { me.mount = i; me.x = r.x; me.y = r.y; me.a = r.a; } });
+  }
+  $('btnMG').onclick = (e) => { e.stopPropagation(); toggleMG(); };
+  $('btnBot').onclick = (e) => { e.stopPropagation(); socket.emit('liveBot'); };
+  addEventListener('keydown', (e) => { if (e.code === 'KeyE' && document.activeElement !== $('nick')) toggleMG(); });
 
   // ============ ÇİZİM ============
   const HAZE = hex('#e6cfa2');
@@ -603,7 +634,7 @@
   buildTents();
   function setWorld(id) {
     const w = BB.WORLDS[id] || BB.WORLDS.kamp; if (w === WLD) return;
-    WLD = w; N = WLD.N; GRID = WLD.GRID; DECOR = WLD.DECOR; buildTents(); miniC = null; puffs.length = 0; me.eyeZ = null;
+    WLD = w; N = WLD.N; GRID = WLD.GRID; DECOR = WLD.DECOR; buildTents(); buildDuneColors(); miniC = null; puffs.length = 0; me.eyeZ = null;
   }
   function tentH(B, qx, qy) {           // 0..1 (duvar yüksekliği 1): kenarlarda saçak, ortada direklerle yükselen dam
     let s = (qx - B.cx) / B.hx, t = (qy - B.cy) / B.hy, L = 2 * B.hx;
@@ -685,6 +716,48 @@
     }
   }
 
+  // ============ YUMUŞAK ARAZİ (Deneme Alanı): kum tepeleri sütun sütun yükseklik alanı olarak ============
+  let DC = null, DCW = 0; const DCR = 8;
+  function buildDuneColors() {
+    if (!WLD.smooth) { DC = null; return; }
+    DCW = WLD.N * DCR; DC = new Uint32Array(DCW * DCW);
+    const f = WLD.floorAt, base = hex('#d6a05c'), sl = Math.hypot(-0.5, -0.35, 0.8), S0 = -0.5 / sl, S1 = -0.35 / sl, S2 = 0.8 / sl;
+    for (let j = 0; j < DCW; j++) for (let i = 0; i < DCW; i++) {
+      const qx = (i + 0.5) / DCR, qy = (j + 0.5) / DCR;
+      const gx = (f(qx + 0.06, qy) - f(qx - 0.06, qy)) / 0.12, gy = (f(qx, qy + 0.06) - f(qx, qy - 0.06)) / 0.12, l = Math.hypot(gx, gy, 1);
+      let k = 0.6 + 0.58 * Math.max(0, (-gx * S0 - gy * S1 + S2) / l);
+      if (Math.sin((qx * 0.6 + qy) * 5 + Math.sin(qx * 0.8) * 2) > 0.82) k *= 0.93;          // rüzgâr dalgacığı
+      k *= 0.965 + 0.07 * (((i * 73856093) ^ (j * 19349663)) % 97) / 97;                      // kum taneciği
+      DC[j * DCW + i] = pack(Math.min(255, base[0] * k) | 0, Math.min(255, base[1] * k) | 0, Math.min(255, base[2] * k) | 0);
+    }
+  }
+  const OB = 48, obD = new Float32Array(OB), occB = new Float32Array(RW * OB);   // örtme: sütun başına uzaklık kutuları
+  for (let k = 0; k < OB; k++) obD[k] = 0.25 * Math.pow(1.12, k);
+  const ylimB = (x, d) => { let k = 0; while (k < OB - 1 && obD[k + 1] <= d) k++; return d < obD[0] ? RH : occB[x * OB + k]; };
+  function renderSmooth(cam, eyeZ, hor, dirX, dirY, plX, plY) {
+    const f = WLD.floorAt;
+    for (let x = 0; x < RW; x++) {
+      const cx = 2 * x / RW - 1, rdx = dirX + plX * cx, rdy = dirY + plY * cx;
+      let ylim = RH, d = 0.06, b = 0;
+      while (d < 46 && ylim > 0) {
+        const qx = cam.x + rdx * d, qy = cam.y + rdy * d;
+        while (b < OB && obD[b] <= d) occB[x * OB + b++] = ylim;
+        const yy = hor + (eyeZ - f(qx, qy)) * RH / d;
+        if (yy < ylim) {
+          const ya = Math.max(0, Math.ceil(yy));
+          if (ya < ylim) {
+            const col = shadePx(DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], 1, fogOf(d), false);
+            for (let y = ya; y < ylim; y++) buf[y * RW + x] = col;
+            ylim = ya;
+          }
+        }
+        d += 0.015 + d * 0.012;
+      }
+      while (b < OB) occB[x * OB + b++] = ylim;
+      zbuf[x] = 64; tz[x] = 1e9; ttop[x] = RH;
+    }
+  }
+
   function shadePx(c, k, fogF, under) {
     let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
     if (under) { r = r * k; g = g * k * 0.92; b = b * k * 0.8; }
@@ -707,7 +780,8 @@
       for (let y = 0; y <= hor && y < RH; y++) { const sy = clamp(y + SKY_HOR - hor, 0, SKY_H - 1); buf[y * RW + x] = SKY.d[sy * SKY_W + sx]; }
     }
     const eyeZ = cam.z != null ? cam.z : 0.5;
-    if (WLD.heights) renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY);
+    if (WLD.smooth) renderSmooth(cam, eyeZ, hor, dirX, dirY, plX, plY);
+    else if (WLD.heights) renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY);
     else {
     // zemin + tavan
     const rx0 = dirX - plX, ry0 = dirY - plY, rx1 = dirX + plX, ry1 = dirY + plY;
@@ -788,6 +862,7 @@
     // sprite'lar
     const sprites = [];
     for (const d of DECOR) sprites.push({ x: d.x, y: d.y, t: DEC[d.k].t, h: DEC[d.k].h, glow: DEC[d.k].glow });
+    WLD.MGS.forEach((m, i) => { if (!(me.mount === i && me.alive && !cam.spec)) sprites.push({ x: m.x, y: m.y, t: DEC.maxim.t, h: DEC.maxim.h }); });
     visible.length = 0;
     if (inGame) {
       for (const p of players.values()) {
@@ -820,7 +895,7 @@
       let seen = false;
       for (let x = x0; x < x1; x++) {
         if (s.ty >= zbuf[x]) continue;
-        const yLim = WLD.heights ? Math.min(y1, ylimAt(x, s.ty)) : s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
+        const yLim = WLD.smooth ? Math.min(y1, ylimB(x, s.ty)) : WLD.heights ? Math.min(y1, ylimAt(x, s.ty)) : s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
         if (yLim <= y0) continue;
         seen = true;
         let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
@@ -838,19 +913,19 @@
   }
 
   // Birinci şahıs silah: 3B modelden çizilmiş piksel sprite'lar (karakter başına bir şerit, yarım çözünürlük, kenarlarda pay)
-  const FP = { W: 180, H: 110, M: 10, idx: { tabanca: 0, tufek: 1, makineli: 2, tekatim: 3, kilic: 4 },
-    muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4] },
-              B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4] } },
+  const FP = { W: 180, H: 110, M: 10, idx: { tabanca: 0, tufek: 1, makineli: 2, tekatim: 3, kilic: 4, mitralyoz: 7 },
+    muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4], mitralyoz: [89.6, 64.9] },
+              B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4], mitralyoz: [89.6, 64.9] } },
     img: {} };
-  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=2'; FP.img[k] = im; }
+  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=3'; FP.img[k] = im; }
   function drawWeaponSprite(p, now) {
     const im = FP.img[lookOf(p)]; if (!im || !im.complete || !im.naturalWidth) return false;
-    const w = p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
+    const w = me.mount != null ? 'mitralyoz' : p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
     const bx = me.moving ? Math.sin(me.bob) * 4 : 0, by = me.moving ? Math.abs(Math.cos(me.bob)) * 4 : 0;
     let fi = FP.idx[w] != null ? FP.idx[w] : 0, dx = 0, dy = 0, flash = 0;
     if (w === 'kilic') {
       if (t < 70) fi = 5; else if (t < 190) fi = 6; else if (t < 320) dy = 34 * (1 - (t - 190) / 130);
-    } else if (w === 'makineli') {
+    } else if (w === 'makineli' || w === 'mitralyoz') {
       if (t < 90) { dy = 3 * (1 - t / 90) + Math.random() * 2; dx = (Math.random() - 0.5) * 2; }
       flash = t < 55 ? 7 : 0;
     } else if (w === 'tufek') {

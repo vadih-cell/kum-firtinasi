@@ -60,6 +60,7 @@
   #hud { position: fixed; top: 6px; right: 8px; z-index: 6; display: flex; gap: 6px; }
   #hud button { font-size: 14px; padding: 4px 8px; box-shadow: 0 2px 0 #8a3b1f; opacity: .85; }
   #touch { position: fixed; inset: 0; z-index: 5; touch-action: none; }
+  #btnMG { position: fixed; right: 16%; bottom: 16%; z-index: 7; width: auto; padding: 8px 16px; font-size: 18px; opacity: .9; }
   #bFire { position: absolute; border-radius: 50%; border: 3px solid rgba(246,231,200,.6); background: rgba(138,59,31,.45); color: #f6e7c8;
     display: flex; align-items: center; justify-content: center; font-weight: 700; touch-action: none; }
   #bFire.on { background: rgba(217,130,58,.75); }
@@ -86,7 +87,7 @@
       <p class="muted">Nasıl oynamak istersin?</p>
       <button id="btnOnline">🌐 Online Odaya Katıl</button>
       <button id="btnSolo" class="alt">🤖 Botlarla Oyna</button>
-      <div class="row" id="worldPick"><button class="alt" data-w="kamp">🏜️ Çöl Kampı</button><button class="alt" data-w="siper">🪖 Siper Hattı</button></div>
+      <div class="row" id="worldPick"><button class="alt" data-w="kamp">🏜️ Çöl Kampı</button><button class="alt" data-w="siper">🪖 Siper Hattı</button><button class="alt" data-w="demo">🧪 Deneme</button></div>
       <button id="btnBack" class="alt">← İsmi değiştir</button>
     </div>
     <div id="err" class="err"></div>
@@ -131,7 +132,8 @@
 </div>
 
 <div id="touch" hidden></div>
-<div id="hud" hidden><button id="btnHome" hidden>🏠 Lobi</button><button id="btnExit">🚪 Çık</button><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
+<button id="btnMG" hidden></button>
+<div id="hud" hidden><button id="btnBot" hidden>+ Bot</button><button id="btnHome" hidden>🏠 Lobi</button><button id="btnExit">🚪 Çık</button><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
 <div id="endPanel" hidden><button id="btnRematch">Rövanş</button><button id="btnLobby" class="alt">Lobiye Dön</button><p id="endMsg" class="muted"></p></div>
 <div id="rotate"><div class="ph"></div>Telefonu yan çevir</div>
 

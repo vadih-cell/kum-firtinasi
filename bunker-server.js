@@ -100,6 +100,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       list(room).filter((p) => p.team === t).forEach((p, i) => {
         const s = sp[i % sp.length];
         Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: t === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
+        p.mount = null;
         if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
         spawned[p.id] = { x: p.x, y: p.y, a: p.a };
       });
@@ -121,15 +122,16 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     if (att && att.bot && !v.bot) dmg = Math.round(dmg * (LV[room.botLevel] || LV[1]).dmg); // botlar insanlara daha az vurur
     v.hp -= dmg;
     fx(room, { t: 'hit', id: v.id, by, dmg });
-    if (v.hp <= 0) { v.alive = false; v.hp = 0; fx(room, { t: 'die', id: v.id, by, w }); }
+    if (v.hp <= 0) { v.alive = false; v.hp = 0; v.mount = null; fx(room, { t: 'die', id: v.id, by, w }); }
   }
 
   function attack(room, p, x, y, a) {
     if (!p.alive || room.phase !== 'playing') return;
-    const W = B.WEAPONS[p.w], now = Date.now();
+    const mg = p.mount != null, W = mg ? B.MG : B.WEAPONS[p.w], wn = mg ? 'mitralyoz' : p.w, now = Date.now();
     if (now - p.last < W.cd * 0.85) return;
     p.last = now;
-    if (p.w === 'kilic') {
+    if (mg) { const m = WD(room).MGS[p.mount]; x = p.x; y = p.y; a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(a, m.a))); }
+    if (!mg && p.w === 'kilic') {
       fx(room, { t: 'slash', id: p.id });
       for (const v of list(room)) {
         if (!v.alive || v.team === p.team) continue;
@@ -152,8 +154,8 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         if (wd.los3(x, y, ze, px, py, zb + 0.72) || wd.los3(x, y, ze, px, py, zb + 0.45)) { bd = t; best = v; }
       }
     }
-    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: p.w, hit: best ? best.id : null });
-    if (best) damage(room, best, W.dmg, p.id, p.w);
+    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: wn, hit: best ? best.id : null });
+    if (best) damage(room, best, W.dmg, p.id, wn);
   }
 
   // ---------- botlar ----------
@@ -316,6 +318,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     });
     socket.on('st', (d) => {
       const p = me(); if (!p || !p.alive || !d) return;
+      if (p.mount != null) { const m = WD(roomOf()).MGS[p.mount]; if (m) p.a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(num(d.a, p.a), m.a))); p.mv = 0; return; }
       const x = num(d.x, p.x), y = num(d.y, p.y);
       if (Math.hypot(x - p.x, y - p.y) < 2 && !WD(roomOf() || {}).solid(x, y)) { p.x = x; p.y = y; }
       p.a = num(d.a, p.a); p.mv = d.mv ? 1 : 0;
@@ -329,6 +332,27 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const adminOnly = (fn) => (d) => { const room = roomOf(); if (room && room.adminId === socket.id && ['lobby', 'matchEnd'].includes(room.phase)) { fn(room, d); sendLobby(room); } };
     socket.on('addBot', adminOnly((room, d) => addBot(room, d && d.team === 'B' ? 'B' : 'A')));
     socket.on('removeBot', adminOnly((room, d) => { const b = room.players.get(d && d.id); if (b && b.bot) room.players.delete(b.id); }));
+    socket.on('mount', (d, cb) => {
+      const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
+      const wd = WD(room), i = Math.round(num(d && d.i, -1)), m = wd.MGS[i];
+      if (!m || !p.alive || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - m.x, p.y - m.y) > 1.5) return cb({ err: 1 });
+      if (list(room).some((o) => o !== p && o.alive && o.mount === i)) return cb({ err: 'dolu' });
+      p.mount = i; p.x = m.x - Math.cos(m.a) * 0.45; p.y = m.y - Math.sin(m.a) * 0.45; p.a = m.a;
+      cb({ ok: true, x: p.x, y: p.y, a: p.a });
+    });
+    socket.on('unmount', () => { const p = me(); if (p) p.mount = null; });
+    socket.on('liveBot', () => {   // Deneme Alanı: oyun sürerken admin düşman takımına bot ekler
+      const room = roomOf(), p = me();
+      if (!room || !p || room.adminId !== socket.id || !WD(room).liveBots || !['countdown', 'playing'].includes(room.phase)) return;
+      const team = p.team === 'A' ? 'B' : 'A';
+      if (teamCount(room, team) >= B.TEAM_MAX) return;
+      addBot(room, team);
+      const bot = list(room).filter((o) => o.bot && o.team === team).pop(), sp = WD(room).SPAWNS[team];
+      const s0 = sp[Math.floor(Math.random() * sp.length)];
+      Object.assign(bot, { x: s0.x + rnd(-0.2, 0.2), y: s0.y + rnd(-0.2, 0.2), a: team === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0, mount: null,
+        ai: { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) } });
+      sendLobby(room);
+    });
     socket.on('world', adminOnly((room, d) => { if (d && B.WORLDS[d.id]) room.world = d.id; }));
     socket.on('botLevel', (d) => { const room = roomOf(); if (room && room.adminId === socket.id) { room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1)))); sendLobby(room); } });
     // bağlantı koptu: hemen silme, GRACE süresince yerini tut
