@@ -92,7 +92,7 @@
 
   // ---------- Dünya kurucu: harita + zemin yükseklikleri + çarpışma/görüş kuralları ----------
   // Tek kural: her karenin bir zemin yüksekliği var (duvar boyu 1, göz zeminden 0,5 yukarıda).
-  // Yürürken en fazla 0,5 yukarı çıkılır, aşağı inmek serbest. Düz haritada hepsi 0 olduğundan eski davranışla aynıdır.
+  // Yürürken dünyanın tırmanma sınırı kadar yukarı çıkılır, aşağı inmek serbest. Düz haritada hepsi 0 olduğundan eski davranışla aynıdır.
   const N = 32;
   const SOLID = { '#': 1, D: 1, R: 1, T: 1, M: 1 };
   const STEP = 0.5, EYE = 0.5;
@@ -106,6 +106,7 @@
     const FH = new Float32Array(N * N);
     let heights = false;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const h = (def.floor && def.floor[GRID[y][x]]) || 0; FH[y * N + x] = h; if (h) heights = true; }
+    const CLIMB = def.climb || STEP;   // tek seferde çıkılabilen en büyük yükseklik
     const DECOR = [];
     for (const d of def.decorL) { DECOR.push(d); DECOR.push({ x: N - d.x, y: d.y, k: d.k }); }
     const cell = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? '#' : GRID[cy][cx]; };
@@ -160,8 +161,8 @@
       const ze = floorAt(x0, y0) + EYE, zb = floorAt(x1, y1);
       return los3(x0, y0, ze, x1, y1, zb + 0.72) || los3(x0, y0, ze, x1, y1, zb + 0.45);
     };
-    const canEnter = (h, x, y) => !SOLID[cell(x, y)] && floorAt(x, y) - h <= STEP + 1e-6;
-    // Çarpışmalı hareket (yarıçap r): duvardan ve 0,5'ten yüksek basamaktan geçilmez
+    const canEnter = (h, x, y) => !SOLID[cell(x, y)] && floorAt(x, y) - h <= CLIMB + 1e-6;
+    // Çarpışmalı hareket (yarıçap r): duvardan ve tırmanma sınırından yüksek kenardan geçilmez
     function move(p, dx, dy, r = 0.25) {
       const h = floorAt(p.x, p.y), nx = p.x + dx;
       if (canEnter(h, nx + Math.sign(dx) * r, p.y - r) && canEnter(h, nx + Math.sign(dx) * r, p.y + r)) p.x = nx;
@@ -169,7 +170,7 @@
       if (canEnter(h2, p.x - r, ny + Math.sign(dy) * r) && canEnter(h2, p.x + r, ny + Math.sign(dy) * r)) p.y = ny;
     }
     // botlar için: komşu kareye yürünebilir mi
-    const walk = (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= STEP + 1e-6;
+    const walk = (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
     return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
@@ -177,7 +178,7 @@
     kamp: makeWorld({ id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     siper: makeWorld({ id: 'siper', name: 'Siper Hattı', left: SIPER_LEFT, decorL: SIPER_DECOR_L, spawnCell: () => 'S',
-      floor: { S: -0.9, F: -0.4, 1: -0.6, 2: -0.3, c: -0.35 } }),
+      floor: { S: -0.9, F: -0.4, 1: -0.6, 2: -0.3, c: -0.35 }, climb: 1 }),   // siperin üstü açık her yerinden çıkılır
   };
   const K = WORLDS.kamp;   // eski kod için: varsayılan dünya
   const { MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move } = K;

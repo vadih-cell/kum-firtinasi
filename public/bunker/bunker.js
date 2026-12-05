@@ -543,7 +543,7 @@
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].t > 350) puffs.splice(i, 1);
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
-    { const tz0 = WLD.floorAt(me.x, me.y) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 8)); }   // siper/basamakta göz yüksekliği
+    { const tz0 = WLD.floorAt(me.x, me.y) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
     phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000);
   }
