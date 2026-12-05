@@ -48,7 +48,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   const fx = (room, d) => nsp.to(room.code).emit('fx', d);
 
   function newPlayer(id, nick, team) {
-    return { id, nick: cleanNick(nick), team, ch: 'bedevi', w: 'tufek', x: 0, y: 0, a: 0, hp: B.MAX_HP, alive: false, inRound: false, mv: 0, last: 0 };
+    return { id, nick: cleanNick(nick), team, ch: 'bedevi', w: 'tufek', x: 0, y: 0, a: 0, L: 0, hp: B.MAX_HP, alive: false, inRound: false, mv: 0, last: 0 };
   }
   function pickTeam(room) { return teamCount(room, 'A') <= teamCount(room, 'B') ? 'A' : 'B'; }
 
@@ -99,10 +99,11 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const sp = WD(room).SPAWNS[t].slice().sort(() => Math.random() - 0.5);
       list(room).filter((p) => p.team === t).forEach((p, i) => {
         const s = sp[i % sp.length];
-        Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: t === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
+        const face = WD(room).FACE ? WD(room).FACE[t] : t === 'A' ? 0 : Math.PI;
+        Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
         p.mount = null;
         if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
-        spawned[p.id] = { x: p.x, y: p.y, a: p.a };
+        spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
       });
     }
     room.phase = 'countdown'; room.phaseEnd = now + 4000; room.roundEnd = now + 4000 + B.ROUND_TIME;
@@ -134,28 +135,28 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     if (!mg && p.w === 'kilic') {
       fx(room, { t: 'slash', id: p.id });
       for (const v of list(room)) {
-        if (!v.alive || v.team === p.team) continue;
+        if (!v.alive || v.team === p.team || (v.L || 0) !== (p.L || 0)) continue;
         const d = Math.hypot(v.x - p.x, v.y - p.y);
         if (d < W.range && Math.abs(angDiff(Math.atan2(v.y - p.y, v.x - p.x), a)) < 0.75) damage(room, v, W.dmg, p.id, p.w);
       }
       return;
     }
     a += (Math.random() - 0.5) * W.spread * 2;
-    const wd = WD(room), wall = wd.castRay(x, y, a, W.range);
+    const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, W.range, L);
     let best = null, bd = wall.d;
     const dx = Math.cos(a), dy = Math.sin(a);
     for (const v of list(room)) {
-      if (!v.alive || v.team === p.team || v === p) continue;
+      if (!v.alive || v.team === p.team || v === p || (v.L || 0) !== L) continue;
       const ox = v.x - x, oy = v.y - y, t = ox * dx + oy * dy;
       if (t <= 0 || t >= bd) continue;
       const perp = Math.abs(ox * dy - oy * dx);
       if (perp < 0.38) {   // görünen vücut oranı kadar isabet şansı: kum torbası/siper/tepe arkasındakinin bir kısmı saklanır
-        const ze = wd.floorAt(x, y) + B.EYE, px = x + dx * t, py = y + dy * t, zb = wd.floorAt(v.x, v.y);
-        let vis = 0; for (const hz of [0.15, 0.35, 0.55, 0.75]) if (wd.los3(x, y, ze, px, py, zb + hz)) vis++;
+        const ze = wd.floorAt(x, y, L) + B.EYE, px = x + dx * t, py = y + dy * t, zb = wd.floorAt(v.x, v.y, L);
+        let vis = 0; for (const hz of [0.15, 0.35, 0.55, 0.75]) if (wd.los3(x, y, ze, px, py, zb + hz, L)) vis++;
         if (vis === 4 || (vis > 0 && Math.random() < vis / 4)) { bd = t; best = v; }
       }
     }
-    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: wn, hit: best ? best.id : null });
+    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: wn, hit: best ? best.id : null, L });
     if (best) damage(room, best, W.dmg, p.id, wn);
   }
 
@@ -192,7 +193,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       if (!v.alive || v.team === p.team) continue;
       const d = Math.hypot(v.x - p.x, v.y - p.y);
       if (d < nd) { nd = d; near = v; }
-      if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y)) { fd = d; foe = v; }
+      if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y, p.L || 0, v.L || 0)) { fd = d; foe = v; }
     }
     let goal = near;
     const melee = p.w === 'kilic';
@@ -212,7 +213,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
     } else ai.seen = null;
     if (goal) {
-      if (now > ai.pathT || !ai.path.length) { ai.path = bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
+      if (now > ai.pathT || !ai.path.length) { ai.path = wd.bfs ? wd.bfs(Math.floor(p.x), Math.floor(p.y), p.L || 0, Math.floor(goal.x), Math.floor(goal.y), goal.L || 0) : bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
       const n = ai.path[0];
       if (n) {
         const dx = n.x - p.x, dy = n.y - p.y, d = Math.hypot(dx, dy);
@@ -260,7 +261,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       }
       nsp.to(room.code).volatile.emit('snap', {
         ph: room.phase, pe: Math.max(0, room.phaseEnd - now), rt: Math.max(0, room.roundEnd - now),
-        pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0]),
+        pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0, p.L || 0]),
       });
     }
   }, 50);
@@ -320,8 +321,11 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     socket.on('st', (d) => {
       const p = me(); if (!p || !p.alive || !d) return;
       if (p.mount != null) { const m = WD(roomOf()).MGS[p.mount]; if (m) p.a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(num(d.a, p.a), m.a))); p.mv = 0; return; }
-      const x = num(d.x, p.x), y = num(d.y, p.y);
-      if (Math.hypot(x - p.x, y - p.y) < 2 && !WD(roomOf() || {}).solid(x, y)) { p.x = x; p.y = y; }
+      const x = num(d.x, p.x), y = num(d.y, p.y), wd = WD(roomOf() || {});
+      let L = p.L || 0;
+      const onStair = (qx, qy) => qx >= 0 && qy >= 0 && qx < wd.N && qy < wd.N && wd.STAIR[L][Math.floor(qy) * wd.N + Math.floor(qx)];
+      if (wd.layered && (d.L === 0 || d.L === 1) && d.L !== L && (onStair(x, y) || onStair(p.x, p.y))) L = d.L;   // kat değişimi sadece merdivende
+      if (Math.hypot(x - p.x, y - p.y) < 2 && !wd.solid(x, y, L)) { p.x = x; p.y = y; p.L = L; }
       p.a = num(d.a, p.a); p.mv = d.mv ? 1 : 0;
     });
     socket.on('fire', (d) => {
@@ -336,7 +340,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     socket.on('mount', (d, cb) => {
       const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
       const wd = WD(room), i = Math.round(num(d && d.i, -1)), m = wd.MGS[i];
-      if (!m || !p.alive || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - m.x, p.y - m.y) > 1.5) return cb({ err: 1 });
+      if (!m || !p.alive || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - m.x, p.y - m.y) > 1.5 || (m.L || 0) !== (p.L || 0)) return cb({ err: 1 });
       if (list(room).some((o) => o !== p && o.alive && o.mount === i)) return cb({ err: 'dolu' });
       p.mount = i; p.x = m.x - Math.cos(m.a) * 0.45; p.y = m.y - Math.sin(m.a) * 0.45; p.a = m.a;
       cb({ ok: true, x: p.x, y: p.y, a: p.a });
@@ -350,7 +354,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       addBot(room, team);
       const bot = list(room).filter((o) => o.bot && o.team === team).pop(), sp = WD(room).SPAWNS[team];
       const s0 = sp[Math.floor(Math.random() * sp.length)];
-      Object.assign(bot, { x: s0.x + rnd(-0.2, 0.2), y: s0.y + rnd(-0.2, 0.2), a: team === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0, mount: null,
+      Object.assign(bot, { x: s0.x + rnd(-0.2, 0.2), y: s0.y + rnd(-0.2, 0.2), L: s0.L || 0, a: WD(room).FACE ? WD(room).FACE[team] : team === 'A' ? 0 : Math.PI, hp: B.MAX_HP, alive: true, inRound: true, last: 0, mount: null,
         ai: { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) } });
       sendLobby(room);
     });
