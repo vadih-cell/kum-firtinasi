@@ -279,7 +279,7 @@
     if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; $('nick').focus(); return; }
     store.set('kf_nick', nick); $('nick').blur(); step(2);
   }
-  let soloWorld = ['siper', 'demo'].includes(store.get('kf_world')) ? store.get('kf_world') : 'kamp';
+  let soloWorld = ['demo'].includes(store.get('kf_world')) ? store.get('kf_world') : 'kamp';
   const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
   for (const b of document.querySelectorAll('#worldPick button')) b.onclick = () => { soloWorld = b.dataset.w; store.set('kf_world', soloWorld); paintWorldPick(); };
   paintWorldPick();
@@ -336,7 +336,7 @@
   $('joinA').onclick = () => socket.emit('choose', { team: 'A' }); $('joinB').onclick = () => socket.emit('choose', { team: 'B' });
   $('botA').onclick = () => socket.emit('addBot', { team: 'A' }); $('botB').onclick = () => socket.emit('addBot', { team: 'B' });
   $('botLv').onclick = () => socket.emit('botLevel', { lv: ((lobby && lobby.botLevel) + 1) % 3 });
-  const WORLD_ORDER = ['kamp', 'siper', 'demo'];
+  const WORLD_ORDER = ['kamp', 'demo'];
   $('worldBtn').onclick = () => socket.emit('world', { id: WORLD_ORDER[(WORLD_ORDER.indexOf(WLD.id) + 1) % WORLD_ORDER.length] });
   $('btnSound').onclick = () => { muted = !muted; store.set('bb_mute', muted ? '1' : '0'); $('btnSound').textContent = muted ? '🔇' : '🔊'; };
   $('btnSound').textContent = muted ? '🔇' : '🔊';

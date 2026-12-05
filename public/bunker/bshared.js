@@ -47,49 +47,6 @@
     { x: 5.5, y: 18.4, k: 'sandik' }, { x: 4.5, y: 7.6, k: 'kaktus' },
   ];
 
-  // ---------- Siper Hattı (1. Dünya Savaşı cephesi) ----------
-  // # sınır · R yıkıntı/kaya · . yer (0) · S siper tabanı (−0,9) · F ateş basamağı (−0,4)
-  // 1/2 sipere inen rampa (−0,6/−0,3) · c mermi çukuru (−0,35) · K kum torbası duvarı (+0,45) · a doğma noktası (siper tabanında)
-  const SIPER_LEFT = [
-    '################',
-    '#...............',
-    '#....SF.........',
-    '#....aF.....c...',
-    '#....SF....cc...',
-    '#.21SSF.........',
-    '#....SF.........',
-    '#....aF.....RR..',
-    '#....SF.....RR..',
-    '#....SSF........',
-    '#.....SF..c.....',
-    '#.....SF.cc.....',
-    '#.....aF........',
-    '#.....SF......RR',
-    '#.....SF......RR',
-    '#.....SF........',
-    '#....SS.........',
-    '#....SF.....c...',
-    '#....SF....ccc..',
-    '#....aF...KKc...',
-    '#....SF....K....',
-    '#....SF...KK....',
-    '#....SF.....RR..',
-    '#....SSF....RR..',
-    '#.....SF........',
-    '#.....SF..cc....',
-    '#.21SSSF...c....',
-    '#.....aF........',
-    '#.....SF........',
-    '#.....SF........',
-    '#...............',
-    '################',
-  ];
-  const SIPER_DECOR_L = [
-    ...[3.5, 6.5, 10.2, 13.8, 17.5, 20.5, 24.3, 28.2].map((y) => ({ x: 9.2, y, k: 'tel' })),
-    { x: 11.5, y: 15.2, k: 'tel' }, { x: 10.8, y: 26.5, k: 'tas' }, { x: 13.5, y: 4.2, k: 'cali' }, { x: 14.6, y: 19.5, k: 'tas' },
-    { x: 2.5, y: 2.5, k: 'sandik' }, { x: 2.6, y: 28.4, k: 'sandik' }, { x: 3.2, y: 15.5, k: 'fener' },
-  ];
-
   // ---------- Deneme Alanı: yumuşak kum tepeleri (dik = çıkılmaz, yayvan = üstüne çıkılır) + mitralyöz yuvaları ----------
   const DEMO_LEFT = Array.from({ length: 32 }, (_, y) => {
     const r = [...'................'];
@@ -221,8 +178,6 @@
   const WORLDS = {
     kamp: makeWorld({ id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
-    siper: makeWorld({ id: 'siper', name: 'Siper Hattı', left: SIPER_LEFT, decorL: SIPER_DECOR_L, spawnCell: () => 'S',
-      floor: { S: -0.9, F: -0.4, 1: -0.6, 2: -0.3, c: -0.35, K: 0.45 }, climb: 1 }),   // kum torbası göz hizasının (0,5) hemen altında: üstünden bakılır, gövde korunur   // siperin üstü açık her yerinden çıkılır
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
   };
   const K = WORLDS.kamp;   // eski kod için: varsayılan dünya
