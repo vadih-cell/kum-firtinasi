@@ -38,6 +38,67 @@
       g.fillStyle = '#e8dcc0'; for (let x = 0; x < 32; x += 4) g.fillRect(x, 26, 2, 2);
       g.fillStyle = '#5a463a'; g.fillRect(0, 28, 32, 4); g.fillStyle = '#c8a070'; g.fillRect(0, 30, 32, 2);
       g.fillStyle = '#9a8060'; for (let i = 0; i < 14; i++) g.fillRect(4 + i, i * 2, 1, 1); }),
+    // ---- dış duvarlar (64×64, daha ayrıntılı) ----
+    // kum tepesi / sınır kumulu yüzü: tepesi güneşli, dibi gölgeli, rüzgâr dalgacıkları, çakıl
+    sandWall: canvasTex(64, 64, (g) => {
+      const grad = ['#eec486', '#e8bb7a', '#e2b270', '#dcaa67', '#d6a25f', '#d09b58', '#c99352', '#c28b4c'];
+      for (let y = 0; y < 64; y++) { g.fillStyle = grad[Math.min(7, (y / 8) | 0)]; g.fillRect(0, y, 64, 1); }
+      for (let r = 0; r < 9; r++) {
+        const y0 = 7 + r * 6 + (r % 2), ph = r * 1.7, amp = 1.2 + (r % 3) * 0.5, n = 2 + (r % 2);
+        for (let x = 0; x < 64; x++) {
+          const yy = Math.round(y0 + Math.sin((x / 64) * Math.PI * 2 * n + ph) * amp);
+          g.fillStyle = 'rgba(140,92,44,0.3)'; g.fillRect(x, yy, 1, 1);
+          g.fillStyle = 'rgba(255,232,176,0.3)'; g.fillRect(x, yy - 1, 1, 1);
+        }
+      }
+      g.fillStyle = '#f6d796'; g.fillRect(0, 0, 64, 2); g.fillStyle = '#fbe6ae'; for (let x = 0; x < 64; x += 5) g.fillRect(x + ((x * 7) % 3), 0, 2, 1);
+      for (let i = 0; i < 24; i++) { const x = (rand() * 63) | 0, y = 12 + ((rand() * 50) | 0); g.fillStyle = '#946a42'; g.fillRect(x, y, 2, 1); g.fillStyle = '#f2d096'; g.fillRect(x, y - 1, 1, 1); }
+      noise(g, 64, 64, ['#e4b676', '#c89454', '#dcae6c'], 240); }),
+    // kaya: dalgalı kumtaşı katmanları, lekeli yüzey, düzensiz çatlaklar, aşınma oyukları, üstten koyu çöl verniği
+    rockWall: canvasTex(64, 64, (g) => {
+      const cols = [[180, 119, 76], [164, 106, 66], [192, 132, 85], [148, 96, 60], [170, 112, 72], [200, 144, 106], [142, 90, 56], [176, 122, 80]];
+      const vn = []; for (let i = 0; i < 64; i++) vn.push(rand());
+      const VN = (x, y) => { const fx = (x / 8) % 8, fy = (y / 8) % 8, ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, at = (i, j) => vn[((j + 8) % 8) * 8 + ((i + 8) % 8)];
+        const sm = (t) => t * t * (3 - 2 * t); const a0 = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * sm(ax), a1 = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * sm(ax); return a0 + (a1 - a0) * sm(ay); };
+      const bands = [0, 6, 13, 17, 25, 30, 38, 44, 49, 57, 64];
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+        const w = y + 2.2 * Math.sin(x / 64 * Math.PI * 2 + 0.4) + 1.3 * Math.sin(x / 64 * Math.PI * 6 + 2.1);
+        let bi = 0; while (bi < bands.length - 2 && w >= bands[bi + 1]) bi++;
+        const c = cols[bi % cols.length], fr = (w - bands[bi]) / (bands[bi + 1] - bands[bi]);
+        let k = 0.86 + 0.28 * VN(x, y) + (fr < 0.12 ? 0.16 : fr > 0.88 ? -0.2 : 0);
+        g.fillStyle = 'rgb(' + Math.min(255, c[0] * k | 0) + ',' + Math.min(255, c[1] * k | 0) + ',' + Math.min(255, c[2] * k | 0) + ')'; g.fillRect(x, y, 1, 1);
+      }
+      for (const [x0, y0, l] of [[11, 2, 26], [34, 20, 30], [52, 0, 18], [23, 40, 22]]) {
+        let x = x0;
+        for (let k = 0; k < l && y0 + k < 64; k++) { if (rand() < 0.35) x += rand() < 0.5 ? -1 : 1; const xx = (x + 64) % 64;
+          g.fillStyle = 'rgba(70,38,22,0.85)'; g.fillRect(xx, y0 + k, 1, 1); g.fillStyle = 'rgba(236,190,140,0.45)'; g.fillRect((xx + 1) % 64, y0 + k, 1, 1); }
+      }
+      for (const [x, y] of [[6, 21], [44, 33], [29, 52], [57, 46], [17, 9]]) { g.fillStyle = 'rgba(60,32,18,0.8)'; g.beginPath(); g.ellipse(x, y, 2.6, 1.6, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(230,180,130,0.5)'; g.fillRect(x - 2, y + 2, 5, 1); }
+      for (const [x, l] of [[3, 20], [20, 32], [38, 14], [49, 26]]) for (let k = 0; k < l; k++) { g.fillStyle = 'rgba(64,36,22,' + (0.34 * (1 - k / l)).toFixed(2) + ')'; g.fillRect(x + (k % 4 === 0 ? 1 : 0), k, 2, 1); }
+      noise(g, 64, 64, ['#7a4a30', '#d8a074', '#9a6640'], 160); }),
+    // sığınağın dışı: üstte kum örtüsü, ahşap kiriş ve mazgal, şaşırtmalı kum torbaları, dipte birikmiş kum
+    moundWall: canvasTex(64, 64, (g) => {
+      g.fillStyle = '#d9a660'; g.fillRect(0, 0, 64, 64);
+      for (let x = 0; x < 64; x++) {
+        const h = 12 + Math.round(Math.sin(x / 64 * Math.PI * 4) * 2 + Math.sin(x / 64 * Math.PI * 6 + 1) * 1.4);
+        g.fillStyle = '#e8b874'; g.fillRect(x, 0, 1, h - 2); g.fillStyle = '#f2c886'; g.fillRect(x, 0, 1, 2); g.fillStyle = '#b8844a'; g.fillRect(x, h - 2, 1, 2);
+      }
+      g.fillStyle = '#6a4426'; g.fillRect(0, 14, 64, 5); g.fillStyle = '#8a5c32'; g.fillRect(0, 14, 64, 1); g.fillStyle = '#4a2e18'; g.fillRect(0, 18, 64, 1);
+      for (let x = 6; x < 64; x += 16) { g.fillStyle = '#3a2412'; g.fillRect(x, 16, 1, 1); }
+      g.fillStyle = '#6a4426'; g.fillRect(23, 19, 18, 7); g.fillStyle = '#140c08'; g.fillRect(25, 20, 14, 5); g.fillStyle = '#2a1a10'; g.fillRect(25, 20, 14, 1);
+      for (let r = 0; r < 4; r++) {
+        const y = 26 + r * 9, off = (r % 2) * 8;
+        for (let x = -16 + off; x < 64; x += 16) {
+          g.fillStyle = '#5e4628'; g.fillRect(x, y, 16, 9);                                   // torbalar arası gölge
+          g.fillStyle = '#c2a06a'; g.fillRect(x + 2, y + 1, 12, 7); g.fillRect(x + 1, y + 2, 14, 5); // çuval bezi, yuvarlak köşe
+          g.fillStyle = '#dcbe86'; g.fillRect(x + 3, y + 1, 10, 2); g.fillRect(x + 2, y + 2, 1, 1);  // üstü güneşli
+          g.fillStyle = '#9c7c4c'; g.fillRect(x + 2, y + 7, 12, 1); g.fillRect(x + 14, y + 3, 1, 4); // alt gölge
+          g.fillStyle = '#a88a58'; g.fillRect(x + 5, y + 4, 6, 1);                                  // bez dokusu
+          g.fillStyle = '#7a5e36'; g.fillRect(x + 1, y + 4, 1, 1); g.fillRect(x + 14, y + 2, 1, 1); // bağ uçları
+        }
+      }
+      for (let x = 0; x < 64; x++) { const h = 5 + Math.round(Math.sin(x / 64 * Math.PI * 4 + 0.5) * 2); g.fillStyle = '#d4a060'; g.fillRect(x, 64 - h, 1, h); g.fillStyle = '#e6b672'; g.fillRect(x, 64 - h, 1, 1); }
+      noise(g, 64, 64, ['#c89a5e', '#e2b878', '#a08a60'], 160); }),
     // Bedevi kıl çadırı yan perdesi: üstte kırmızı-beyaz dokuma şerit (sâha), keçi kılı koyu kumaş, altta toz
     tentSide: canvasTex(32, 32, (g) => { g.fillStyle = '#2c2420'; g.fillRect(0, 0, 32, 32);
       g.fillStyle = '#3a2f29'; for (let y = 8; y < 29; y += 4) g.fillRect(0, y, 32, 1);
@@ -621,12 +682,12 @@
       zbuf[x] = pd; tz[x] = 1e9; ttop[x] = RH;
       if (hit) {
         let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
-        let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
         const under = c === 'M' && from === 'u';
-        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
+        const tex = c === 'R' ? T.rockWall : c === 'M' ? (under ? T.earth : T.moundWall) : T.sandWall, tw = tex.w, tm = tex.h - 1;
+        let tx = (wx * tw) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = tw - 1 - tx;
         const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
         const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
-        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); }
+        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * (tm + 1)) & tm; buf[y * RW + x] = shadePx(tex.d[ty * tw + tx], k, fog, under); }
       }
       for (let n = nT - 1; n >= 0; n--) {
         const B = tB[n], d0 = tD[n], sd = tS[n];
