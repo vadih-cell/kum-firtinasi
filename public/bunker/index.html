@@ -21,7 +21,8 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #1a120c; overflow: hidden; color: #f6e7c8;
     font-family: 'Pixelify Sans', ui-monospace, monospace; user-select: none; -webkit-user-select: none; overscroll-behavior: none; touch-action: none; }
-  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
+  #btnLeave { position: absolute; left: 10px; top: 10px; width: auto; padding: 6px 14px; font-size: 16px; z-index: 5; }
   #view { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
   #ui { position: absolute; pointer-events: none; }
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
@@ -95,6 +96,7 @@
 </div>
 
 <div id="lobby" class="screen" hidden>
+  <button id="btnLeave" class="alt">← Geri</button>
   <div class="panel">
     <p class="muted">Oda</p>
     <div id="code" class="code"></div>

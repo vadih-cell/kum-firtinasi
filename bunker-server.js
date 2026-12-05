@@ -1,5 +1,7 @@
 // Bedouin Bunker sunucusu: /bunker kanalı, 5'e 5 takımlar, turlar, botlar
 const B = require('./public/bunker/bshared.js');
+const crypto = require('crypto');
+const GRACE = 90000;   // bağlantısı kopan oyuncunun yeri bu kadar tutulur (uygulama değiştirip dönünce kaldığı yerden devam)
 
 module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED }) {
   const nsp = io.of('/bunker');
@@ -39,7 +41,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     return {
       online: !!room.persistent, autoLeft: room.autoAt ? Math.max(0, room.autoAt - Date.now()) : null, backLeft: room.backAt ? Math.max(0, room.backAt - Date.now()) : null,
       code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, world: room.world, score: room.score,
-      players: list(room).map((p) => ({ id: p.id, nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: !!p.bot })),
+      players: list(room).map((p) => ({ id: p.id, nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: !!p.bot, away: !!p.away })),
     };
   }
   const sendLobby = (room) => nsp.to(room.code).emit('lobby', info(room));
@@ -74,6 +76,20 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     room.players.set(p.id, p);
   }
 
+  function removePlayer(room, id) {
+    const p = room.players.get(id); if (!p) return;
+    room.players.delete(id);
+    fx(room, { t: 'left', id, nick: p.nick });
+    if (room.adminId === id) { room.adminId = null; for (const b of list(room)) if (b.bot) room.players.delete(b.id); }
+    const hs = humans(room);
+    if (!hs.length) {
+      if (room.persistent) { for (const b of list(room)) room.players.delete(b.id); resetToLobby(room); room.hostId = null; return; }
+      rooms.delete(room.code); return;
+    }
+    if (room.hostId === id) room.hostId = hs[0].id;
+    if (room.phase !== 'lobby' && (!teamCount(room, 'A') || !teamCount(room, 'B'))) room.phase = 'lobby';
+    sendLobby(room);
+  }
   function startMatch(room) { room.autoAt = 0; room.backAt = 0; room.score = { A: 0, B: 0 }; room.round = 0; startRound(room); }
   function startRound(room) {
     room.round++;
@@ -211,6 +227,8 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   setInterval(() => {
     const now = Date.now();
     for (const room of rooms.values()) {
+      for (const p of list(room)) if (p.away && now - p.away > GRACE) removePlayer(room, p.id);
+      if (!rooms.has(room.code)) continue;
       if (room.persistent) { // online oda: kendi kendine başlar, maç bitince lobiye döner
         if (room.phase === 'lobby') {
           if (humans(room).length >= 1 && room.players.size >= 2) {
@@ -249,6 +267,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const me = () => { const r = roomOf(); return r && r.players.get(socket.id); };
     const join = (room, nick) => {
       const p = newPlayer(socket.id, nick, pickTeam(room));
+      p.token = crypto.randomBytes(12).toString('hex');   // yeniden bağlanınca yerini geri almak için
       room.players.set(socket.id, p);
       if (!room.hostId) room.hostId = socket.id;
       socket.join(room.code); socket.data.room = room.code;
@@ -258,9 +277,9 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       if (typeof cb !== 'function' || socket.data.room) return;
       const code = newCode();
       const room = newRoom(code); room.solo = true; // botlarla oynamak için özel oda
-      join(room, isAdminNick(d && d.nick) ? ADMIN_NAME : publicNick(d && d.nick));
+      const p = join(room, isAdminNick(d && d.nick) ? ADMIN_NAME : publicNick(d && d.nick));
       room.adminId = socket.id;
-      cb({ ok: true, id: socket.id, code, admin: true, solo: true });
+      cb({ ok: true, id: socket.id, code, admin: true, solo: true, token: p.token });
       sendLobby(room);
     });
     socket.on('join', (d, cb) => {
@@ -269,15 +288,17 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const room = code === ONLINE ? onlineRoom() : rooms.get(code);
       if (!room || room.solo) return cb({ err: 'Oda bulunamadı.' });
       const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick);
-      if (list(room).some((p) => sameName(p.nick, nick))) return cb({ err: 'Bu isim şu an odada kullanılıyor, başka bir isim seç.', name: true });
+      const dup = list(room).find((p) => sameName(p.nick, nick));
+      if (dup && dup.away) removePlayer(room, dup.id);   // aynı isimli kopuk oyuncunun yerini al
+      else if (dup) return cb({ err: 'Bu isim şu an odada kullanılıyor, başka bir isim seç.', name: true });
       if (room.players.size >= B.TEAM_MAX * 2) {
         const bot = list(room).reverse().find((p) => p.bot);
         if (bot && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(bot.id);
         else return cb({ err: 'Oda dolu (5\'e 5).' });
       }
-      join(room, nick);
+      const p = join(room, nick);
       if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
-      cb({ ok: true, id: socket.id, code: room.code, admin });
+      cb({ ok: true, id: socket.id, code: room.code, admin, token: p.token });
       sendLobby(room);
     });
     socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
@@ -310,20 +331,35 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     socket.on('removeBot', adminOnly((room, d) => { const b = room.players.get(d && d.id); if (b && b.bot) room.players.delete(b.id); }));
     socket.on('world', adminOnly((room, d) => { if (d && B.WORLDS[d.id]) room.world = d.id; }));
     socket.on('botLevel', (d) => { const room = roomOf(); if (room && room.adminId === socket.id) { room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1)))); sendLobby(room); } });
+    // bağlantı koptu: hemen silme, GRACE süresince yerini tut
     socket.on('disconnect', () => {
       const room = roomOf(); if (!room) return;
-      const p = room.players.get(socket.id);
-      room.players.delete(socket.id);
-      if (p) fx(room, { t: 'left', id: socket.id, nick: p.nick });
-      if (room.adminId === socket.id) { room.adminId = null; for (const b of list(room)) if (b.bot) room.players.delete(b.id); }
-      const hs = humans(room);
-      if (!hs.length) {
-        if (room.persistent) { for (const b of list(room)) room.players.delete(b.id); resetToLobby(room); room.hostId = null; return; }
-        rooms.delete(room.code); return;
+      const p = room.players.get(socket.id); if (!p) return;
+      p.away = Date.now(); sendLobby(room);
+    });
+    // kendi isteğiyle çıkış (Geri / Çık)
+    socket.on('leave', (d, cb) => {
+      const room = roomOf();
+      if (room) { socket.leave(room.code); socket.data.room = null; removePlayer(room, socket.id); }
+      if (typeof cb === 'function') cb({ ok: true });
+    });
+    // yeniden bağlanma: jetonla eski oyuncunun yerine geç
+    socket.on('resume', (d, cb) => {
+      if (typeof cb !== 'function' || socket.data.room) return;
+      const tok = String((d && d.token) || '');
+      if (tok.length < 16) return cb({ err: 'yok' });
+      for (const room of rooms.values()) for (const p of list(room)) {
+        if (p.token !== tok) continue;
+        const old = p.id; room.players.delete(old);
+        p.id = socket.id; p.away = 0; room.players.set(socket.id, p);
+        if (room.adminId === old) room.adminId = socket.id;
+        if (room.hostId === old) room.hostId = socket.id;
+        const os = nsp.sockets.get(old); if (os) { os.data.room = null; os.disconnect(true); }
+        socket.join(room.code); socket.data.room = room.code;
+        cb({ ok: true, id: socket.id, code: room.code, admin: room.adminId === socket.id, online: !!room.persistent, world: room.world });
+        sendLobby(room); return;
       }
-      if (room.hostId === socket.id) room.hostId = hs[0].id;
-      if (room.phase !== 'lobby' && (!teamCount(room, 'A') || !teamCount(room, 'B'))) room.phase = 'lobby';
-      sendLobby(room);
+      cb({ err: 'yok' });
     });
   });
 };

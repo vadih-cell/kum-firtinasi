@@ -221,7 +221,14 @@
   };
 
   // ============ DURUM + AĞ ============
-  const socket = io('/bunker', { transports: ['websocket', 'polling'] });
+  const socket = io('/bunker', { transports: ['websocket', 'polling'], reconnectionDelay: 400, reconnectionDelayMax: 2000 });
+  // Uygulama değiştirip dönünce: jetonla eski yerine geri oturur (sunucu 90 sn bekler)
+  const RES = {
+    get() { try { const r = JSON.parse(localStorage.getItem('bb_res') || 'null'); return r && Date.now() - r.t < 85000 ? r : null; } catch (e) { return null; } },
+    set(token, online) { try { localStorage.setItem('bb_res', JSON.stringify({ token, online, t: Date.now() })); } catch (e) {} },
+    touch() { const r = RES.get(); if (r) RES.set(r.token, r.online); },
+    clear() { try { localStorage.removeItem('bb_res'); } catch (e) {} },
+  };
   let myId = null, roomCode = null, lobby = null, phase = 'lobby', phaseLeft = 0, roundLeft = 0, round = 0, score = { A: 0, B: 0 }, lastPhase = 'lobby';
   const players = new Map();
   const me = { x: 3.5, y: 8.5, a: 0, alive: false, hp: 100, inRound: false, lastAtk: 0, atkT: -1e9, bob: 0, moving: false, running: false };
@@ -253,11 +260,10 @@
     $('err').textContent = 'Bağlanıyor…';
     const done = (r) => {
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
-      $('err').textContent = ''; myId = r.id; roomCode = r.code;
-      if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });
+      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo);
+      if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
         for (let i = 0; i < 3; i++) socket.emit('addBot', { team: 'A' });
-        for (let i = 0; i < 4; i++) socket.emit('addBot', { team: 'B' });
-        socket.emit('start'); }
+        for (let i = 0; i < 4; i++) socket.emit('addBot', { team: 'B' }); }
     };
     if (solo) socket.emit('create', { nick }, done); else socket.emit('join', { code: 'ONLINE', nick }, done);
   }
@@ -269,6 +275,7 @@
   $('btnShare').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(SHARE_TEXT + inviteUrl()), '_blank');
   $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(inviteUrl()); $('btnCopy').textContent = 'Kopyalandı ✓'; } catch (e) { window.prompt('Linki kopyala:', inviteUrl()); } setTimeout(() => ($('btnCopy').textContent = 'Linki Kopyala'), 1500); };
   $('btnStart').onclick = () => { audio(); tryFull(); socket.emit('start'); };
+  $('btnLeave').onclick = () => leaveRoom();
   $('btnRematch').onclick = () => socket.emit('start');
   // 🚪 Çık: iki kez basınca odadan çıkıp ana menüye döner
   let exitArm = 0;
@@ -279,10 +286,8 @@
       setTimeout(() => { if (performance.now() - exitArm >= 2400) $('btnExit').textContent = '🚪 Çık'; }, 2500);
       return;
     }
-    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
-    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
-    socket.disconnect();
-    location.href = location.pathname;
+    exitArm = 0; $('btnExit').textContent = '🚪 Çık';
+    leaveRoom();
   };
   $('btnLobby').onclick = () => socket.emit('toLobby');
   // 🏠 Lobi (sadece oda sahibi): maçın ortasında bile herkesi lobiye alır, iki kez bas
@@ -324,7 +329,7 @@
       for (const p of ps) {
         const row = document.createElement('div'); row.className = 'pl';
         const s = document.createElement('span');
-        s.textContent = (p.bot ? '🤖 ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '') + ' · ' + WEAPONS[p.w].name;
+        s.textContent = (p.bot ? '🤖 ' : p.away ? '⏳ ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '') + ' · ' + WEAPONS[p.w].name;
         if (p.id === myId) s.style.color = '#f3c76b';
         row.append(s);
         if (p.bot && admin) { const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = () => socket.emit('removeBot', { id: p.id }); row.append(x); }
@@ -389,7 +394,7 @@
     for (const [id, x, y, a, hp, alive, inR, mv] of s.pl) {
       const p = P(id);
       p.hp = hp; p.alive = !!alive; p.inRound = !!inR; p.mv = mv;
-      if (id === myId) { me.hp = hp; me.alive = !!alive; me.inRound = !!inR; continue; }
+      if (id === myId) { me.hp = hp; me.alive = !!alive; me.inRound = !!inR; if (me.needSync) { me.x = x; me.y = y; me.a = a; me.needSync = false; } continue; }
       if (!alive && p.dead) continue;
       p.dead = !alive;
       if (!p.t0 || Math.hypot(x - p.rx, y - p.ry) > 3) { p.rx = p.px = p.tx = x; p.ry = p.py = p.ty = y; p.ra = p.pa = p.ta = a; }
@@ -430,7 +435,30 @@
       feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
   });
-  socket.on('disconnect', () => { if (myId) msg = { text: 'Bağlantı koptu', sub: 'Sayfayı yenileyip linke tekrar tıkla', color: '#ff8a7a', until: Infinity }; });
+  socket.on('disconnect', () => { if (myId) { RES.touch(); msg = { text: 'Bağlantı koptu', sub: 'Yeniden bağlanılıyor…', color: '#ff8a7a', until: Infinity }; } });
+  socket.on('connect', () => {
+    const r = RES.get(); if (!r) { if (myId) backToMenu('Bağlantı koptu, tekrar katıl.'); return; }
+    socket.emit('resume', { token: r.token }, (res) => {
+      if (res && res.ok) {
+        myId = res.id; roomCode = res.code; me.needSync = true; if (res.world) setWorld(res.world);
+        if (msg && msg.until === Infinity) msg = null;
+        RES.set(r.token, res.online); updateScreens();
+      } else { RES.clear(); if (myId) backToMenu('Bağlantı koptu, odadaki yerin doldu. Tekrar katıl.'); }
+    });
+  });
+  setInterval(() => { if (myId && socket.connected) RES.touch(); }, 5000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { RES.touch(); return; }
+    if (!socket.connected) socket.connect();   // geri dönünce beklemeden bağlan
+  });
+  // odadan çıkıp menüye dön (Geri / Çık / bağlantı kurtarılamazsa)
+  function backToMenu(err) {
+    myId = null; roomCode = null; lobby = null; phase = 'lobby'; lastPhase = 'lobby'; players.clear(); msg = null;
+    Object.assign(me, { alive: false, inRound: false });
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
+    updateScreens(); step(2); $('err').textContent = err || '';
+  }
+  function leaveRoom() { RES.clear(); socket.emit('leave', {}, () => {}); backToMenu(); }
 
   // ============ GİRDİ ============
   const keys = new Set();
@@ -1001,11 +1029,22 @@
     } else if (document.pointerLockElement !== view && me.alive) txt('Fareyle nişan için ekrana tıkla', cx, ui.height * 0.85, fs * 0.8, '#f6e7c8');
   }
 
+  // Telefonda gezinme çubuğu (geri/ana ekran/son uygulamalar) kısa süre açılınca pencere biraz daralır;
+  // aynı yönde küçük daralmalarda en büyük boyutu koru (çubuk oyunun kenarını örter, oyun küçülmez).
+  let keepW = 0, keepH = 0;
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    scale = Math.min(innerWidth / RW, innerHeight / RH);
+    let vw = innerWidth, vh = innerHeight;
+    if (isTouch) {
+      const land = vw > vh, kland = keepW > keepH;
+      if (land === kland && vw >= keepW * 0.8 && vh >= keepH * 0.8) { keepW = Math.max(keepW, vw); keepH = Math.max(keepH, vh); }
+      else { keepW = vw; keepH = vh; }
+      vw = keepW; vh = keepH;
+    }
+    $('stage').style.width = vw + 'px'; $('stage').style.height = vh + 'px';
+    scale = Math.min(vw / RW, vh / RH);
     const cw = Math.floor(RW * scale), ch = Math.floor(RH * scale);
-    offX = Math.floor((innerWidth - cw) / 2); offY = Math.floor((innerHeight - ch) / 2);
+    offX = Math.floor((vw - cw) / 2); offY = Math.floor((vh - ch) / 2);
     view.style.width = cw + 'px'; view.style.height = ch + 'px';
     Object.assign(ui.style, { width: cw + 'px', height: ch + 'px', left: offX + 'px', top: offY + 'px' });
     ui.width = Math.round(cw * dpr); ui.height = Math.round(ch * dpr);
