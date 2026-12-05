@@ -530,92 +530,33 @@
     const mate = [...players.values()].find((p) => p.id !== myId && p.team === mt && p.alive && p.inRound);
     return mate ? { x: mate.rx, y: mate.ry, a: mate.ra, spec: mate } : { x: me.x, y: me.y, a: me.a, spec: null };
   }
-  // ============ ARAZİ: çadır ve kum tepeleri alçak (arkası görünür), sınır kumulları yükselen yamaç,
-  // kayalar düzensiz tepeli, sığınaklar kum setli. Çarpışma/siper kuralları değişmez (sadece görünüş). ============
-  const EAVE = 0.55, LB = GRID.map((r) => r.map(() => null));
-  const cellAt = (x, y) => (x >= 0 && y >= 0 && x < N && y < N ? GRID[y][x] : '#');
+  // ============ ÇADIRLAR: duvar değil, eğimli damlı alçak kıl çadırlar (yükseklik alanı olarak çizilir) ============
+  const EAVE = 0.55, TBK = GRID.map((r) => r.map(() => null));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const k = GRID[y][x];
-    if ((k !== 'T' && k !== 'D') || LB[y][x]) continue;
-    const st = [[x, y]], cells = [], B = { k }; LB[y][x] = B;
+    if (GRID[y][x] !== 'T' || TBK[y][x]) continue;
+    const st = [[x, y]], cells = [], B = {}; TBK[y][x] = B;
     while (st.length) {
       const [a, b] = st.pop(); cells.push([a, b]);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = a + dx, ny = b + dy; if (cellAt(nx, ny) === k && !LB[ny][nx]) { LB[ny][nx] = B; st.push([nx, ny]); } }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = a + dx, ny = b + dy; if (nx >= 0 && ny >= 0 && nx < N && ny < N && GRID[ny][nx] === 'T' && !TBK[ny][nx]) { TBK[ny][nx] = B; st.push([nx, ny]); } }
     }
     B.x0 = Math.min(...cells.map((c) => c[0])); B.x1 = Math.max(...cells.map((c) => c[0])) + 1;
     B.y0 = Math.min(...cells.map((c) => c[1])); B.y1 = Math.max(...cells.map((c) => c[1])) + 1;
     B.cx = (B.x0 + B.x1) / 2; B.cy = (B.y0 + B.y1) / 2; B.hx = (B.x1 - B.x0) / 2; B.hy = (B.y1 - B.y0) / 2;
-    B.ax = (B.x1 - B.x0) > (B.y1 - B.y0) ? 1 : (B.y1 - B.y0) > (B.x1 - B.x0) ? 0 : ((B.x0 + B.y0) % 4 < 2 ? 1 : 0);
-    B.lip = k === 'T' ? EAVE : 0.12;
+    B.ax = (B.x1 - B.x0) > (B.y1 - B.y0) ? 1 : (B.y1 - B.y0) > (B.x1 - B.x0) ? 0 : ((B.x0 + B.y0) % 4 < 2 ? 1 : 0); // mahya yönü
   }
-  // sığınak kapısı: iki yanı sığınak duvarı olan rampa hücresi
-  const DOOR = GRID.map((r, y) => r.map((c, x) => c === 'r' && ((cellAt(x - 1, y) === 'M' && cellAt(x + 1, y) === 'M') || (cellAt(x, y - 1) === 'M' && cellAt(x, y + 1) === 'M'))));
-  const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-  function lowH(B, qx, qy) {
-    if (B.k === 'D') {   // kum tepesi: yuvarlak, rüzgâr altı tarafı biraz daha dik
-      const s = (qx - B.cx) / B.hx, t = (qy - B.cy) / B.hy;
-      const r = Math.sqrt(s * s * (s > 0 ? 1.25 : 0.8) + t * t) * 0.8 + Math.max(Math.abs(s), Math.abs(t)) * 0.2;
-      return 0.12 + 1.0 * Math.pow(smooth(1 - r), 0.85);
-    }
+  function tentH(B, qx, qy) {           // 0..1 (duvar yüksekliği 1): kenarlarda saçak, ortada direklerle yükselen dam
     let s = (qx - B.cx) / B.hx, t = (qy - B.cy) / B.hy, L = 2 * B.hx;
     if (!B.ax) { s = (qy - B.cy) / B.hy; t = (qx - B.cx) / B.hx; L = 2 * B.hy; }
     const along = (s + 1) * L / 2, ridge = 0.86 + 0.12 * Math.cos(2 * Math.PI * (along - 0.5));
     return EAVE + (ridge - EAVE) * Math.min(1, (1 - Math.abs(t)) * 1.15) * Math.min(1, (1 - Math.abs(s)) * L * 1.2);
   }
-  function borderH(qx, qy) {   // haritayı çeviren kumullar: içeriden dışarı yükselen yamaç, dalgalı sırt
-    const e = Math.max(1 - qx, qx - (N - 1), 1 - qy, qy - (N - 1));
-    const crest = 1.45 + 0.2 * Math.sin(qx * 0.6 + 0.7) + 0.2 * Math.sin(qy * 0.53 + 2.1) + 0.08 * Math.sin((qx + qy) * 1.3);
-    return 0.22 + (crest - 0.22) * smooth(e / 2.6);
-  }
-  const rockH = (px, py) => Math.max(1.0, 1.2 + 0.2 * Math.sin(px * 2.3 + py * 1.1) + 0.12 * Math.sin(px * 5.1 - py * 3.7) + 0.06 * Math.sin(px * 11 + py * 7));
-  const bermH = (px, py) => 0.97 + 0.05 * Math.sin(px * 3.1 + py * 0.7) + 0.035 * Math.sin(px * 7.3 - py * 5.9);
-  const SUN = (() => { const v = [-0.5, -0.35, 0.8], l = Math.hypot(...v); return v.map((c) => c / l); })();
-  const ROOF = [pack(58, 47, 41), pack(70, 57, 48), pack(40, 32, 28)], SANDC = hex('#d6a05c');
-  function slopeK(fn, qx, qy) {   // güneşe bakan yamaç açık, öbürü koyu
-    const h = 0.06, gx = (fn(qx + h, qy) - fn(qx - h, qy)) / (2 * h), gy = (fn(qx, qy + h) - fn(qx, qy - h)) / (2 * h);
-    const l = Math.hypot(gx, gy, 1);
-    return 0.58 + 0.62 * Math.max(0, (-gx * SUN[0] - gy * SUN[1] + SUN[2]) / l);
-  }
-  function sandPx(k, ripple, dd) {
-    const kk = k * (ripple ? 0.93 : 1);
-    return shadePx(pack(Math.min(255, SANDC[0] * kk) | 0, Math.min(255, SANDC[1] * kk) | 0, Math.min(255, SANDC[2] * kk) | 0), 1, Math.min(0.8, Math.pow(dd / 20, 1.3)), false);
-  }
-  function lowPx(B, qx, qy, dd) {
-    if (B.k === 'D') return sandPx(slopeK((a, b) => lowH(B, a, b), qx, qy), Math.sin(qx * 9 + Math.sin(qy * 2) * 2) > 0.75, dd);
+  const ROOF = [pack(58, 47, 41), pack(70, 57, 48), pack(40, 32, 28)];
+  function roofPx(B, qx, qy, dd) {
     const t = B.ax ? (qy - B.cy) / B.hy : (qx - B.cx) / B.hx, w = B.ax ? qy : qx;
     const c = Math.abs(t) < 0.06 ? ROOF[2] : ROOF[((w * 5) | 0) & 1];
     return shadePx(c, t < 0 ? 1.18 : 0.78, Math.min(0.8, Math.pow(dd / 20, 1.3)), false);
   }
-  // hız için: yükseklik ve gölgeli renkler bir kez ızgaraya hesaplanır, çizimde sadece okunur
-  const FOGT = new Float32Array(1024); for (let i = 0; i < 1024; i++) FOGT[i] = Math.min(0.8, Math.pow(i / 16 / 20, 1.3));
-  const fogOf = (d) => FOGT[Math.min(1023, (d * 16) | 0)];
-  const sandCol = (k, rip) => { const kk = k * (rip ? 0.93 : 1); return pack(Math.min(255, SANDC[0] * kk) | 0, Math.min(255, SANDC[1] * kk) | 0, Math.min(255, SANDC[2] * kk) | 0); };
-  const HR = 8, HO = 4, HW = (N + 2 * HO) * HR, BH = new Float32Array(HW * HW), BC = new Uint32Array(HW * HW);
-  for (let j = 0; j < HW; j++) for (let i = 0; i < HW; i++) {
-    const qx = (i + 0.5) / HR - HO, qy = (j + 0.5) / HR - HO;
-    BH[j * HW + i] = borderH(qx, qy);
-    BC[j * HW + i] = sandCol(slopeK(borderH, qx, qy), Math.sin((qx + qy) * 4.5 + Math.sin(qx * 0.7) * 3) > 0.7);
-  }
-  function bilin(A, W, H, fx, fy) {
-    fx = clamp(fx - 0.5, 0, W - 1.001); fy = clamp(fy - 0.5, 0, H - 1.001);
-    const ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, o = iy * W + ix;
-    return (A[o] * (1 - ax) + A[o + 1] * ax) * (1 - ay) + (A[o + W] * (1 - ax) + A[o + W + 1] * ax) * ay;
-  }
-  const bH = (qx, qy) => bilin(BH, HW, HW, (qx + HO) * HR, (qy + HO) * HR);
-  const bC = (qx, qy) => BC[clamp(((qy + HO) * HR) | 0, 0, HW - 1) * HW + clamp(((qx + HO) * HR) | 0, 0, HW - 1)];
-  const LR = 16;
-  for (const row of LB) for (const B of row) {
-    if (!B || B.hm) continue;
-    B.w = (B.x1 - B.x0) * LR; B.h = (B.y1 - B.y0) * LR; B.hm = new Float32Array(B.w * B.h); B.cm = new Uint32Array(B.w * B.h);
-    for (let j = 0; j < B.h; j++) for (let i = 0; i < B.w; i++) {
-      const qx = B.x0 + (i + 0.5) / LR, qy = B.y0 + (j + 0.5) / LR;
-      B.hm[j * B.w + i] = lowH(B, qx, qy); B.cm[j * B.w + i] = lowPx(B, qx, qy, 0);
-    }
-  }
-  const lH = (B, qx, qy) => bilin(B.hm, B.w, B.h, (qx - B.x0) * LR, (qy - B.y0) * LR);
-  const lC = (B, qx, qy) => B.cm[clamp(((qy - B.y0) * LR) | 0, 0, B.h - 1) * B.w + clamp(((qx - B.x0) * LR) | 0, 0, B.w - 1)];
-  const tz = new Float32Array(RW), ttop = new Float32Array(RW), lz = new Float32Array(RW), lbot = new Float32Array(RW);
-  const tD = [0, 0, 0], tS = [0, 0, 0], tB = [null, null, null];
+  const tz = new Float32Array(RW), ttop = new Float32Array(RW), tD = [0, 0], tS = [0, 0], tB = [null, null];
 
   function shadePx(c, k, fogF, under) {
     let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
@@ -627,7 +568,7 @@
   function render(now) {
     const inGame = !!myId && phase !== 'lobby';
     const cam = inGame ? camera() : { x: 16 + Math.cos(now / 9000) * 9, y: 16 + Math.sin(now / 9000) * 9, a: now / 9000 + Math.PI * 0.75, spec: null };
-    const camCell = BB.cell(cam.x, cam.y), camIn = camCell === 'u' || (camCell === 'r' && DOOR[cam.y | 0][cam.x | 0]);
+    const camCell = BB.cell(cam.x, cam.y);
     const dirX = Math.cos(cam.a), dirY = Math.sin(cam.a), plX = -dirY * PLANE, plY = dirX * PLANE;
     const bobY = cam === null ? 0 : (me.moving && !cam.spec ? Math.abs(Math.sin(me.bob)) * (me.running ? 3 : 2) : 0);
     const dip = camCell === 'r' ? -4 : 0;
@@ -652,11 +593,11 @@
         const tx = ((fx - ix) * 32) & 31, ty = ((fy - iy) * 32) & 31;
         if (c === 'u') {
           buf[y * RW + x] = shadePx(T.floorEarth.d[ty * 32 + tx], uk, 0, true);
-          if (cy >= 0 && camIn) buf[cy * RW + x] = shadePx(T.ceil.d[ty * 32 + tx], uk * 0.9, 0, true);
+          if (cy >= 0) buf[cy * RW + x] = shadePx(T.ceil.d[ty * 32 + tx], uk * 0.9, 0, true);
         } else buf[y * RW + x] = shadePx((c === 'r' ? T.floorRamp : T.floorSand).d[ty * 32 + tx], 1, fog, false);
       }
     }
-    // duvarlar ve arazi
+    // duvarlar
     for (let x = 0; x < RW; x++) {
       const cx = 2 * x / RW - 1, rdx = dirX + plX * cx, rdy = dirY + plY * cx;
       let mx = cam.x | 0, my = cam.y | 0;
@@ -664,87 +605,48 @@
       let sx, sy, tdx, tdy;
       if (rdx < 0) { sx = -1; tdx = (cam.x - mx) * ddx; } else { sx = 1; tdx = (mx + 1 - cam.x) * ddx; }
       if (rdy < 0) { sy = -1; tdy = (cam.y - my) * ddy; } else { sy = 1; tdy = (my + 1 - cam.y) * ddy; }
-      let side = 0, c = '.', from = camCell, hit = false, nT = 0, door = -1, doorS = 0, inside = camIn;
+      let side = 0, c = '.', from = camCell, hit = false, nT = 0;
       for (let i = 0; i < 64; i++) {
-        from = cellAt(mx, my);
+        from = mx >= 0 && my >= 0 && mx < N && my < N ? GRID[my][mx] : '#';
         if (tdx < tdy) { tdx += ddx; mx += sx; side = 0; } else { tdy += ddy; my += sy; side = 1; }
-        c = cellAt(mx, my);
-        const dEnt = side === 0 ? tdx - ddx : tdy - ddy;
-        if (c === 'T' || c === 'D') {   // alçak: kaydet, ışın devam etsin
-          const B = LB[my][mx];
-          if (nT < 3 && (nT === 0 || tB[nT - 1] !== B)) { tD[nT] = dEnt; tS[nT] = side; tB[nT] = B; nT++; }
+        c = mx >= 0 && my >= 0 && mx < N && my < N ? GRID[my][mx] : '#';
+        if (c === 'T') {   // çadır alçak: arkası görünür, ışın devam eder
+          const B = TBK[my][mx];
+          if (nT < 2 && (nT === 0 || tB[nT - 1] !== B)) { tD[nT] = side === 0 ? tdx - ddx : tdy - ddy; tS[nT] = side; tB[nT] = B; nT++; }
           continue;
         }
-        if (c === 'r' && DOOR[my][mx] && !inside) { if (door < 0) { door = dEnt; doorS = side; } inside = true; continue; }
-        if (c === '#' || c === 'R' || c === 'M') { hit = true; break; }
+        if (c === '#' || c === 'D' || c === 'R' || c === 'M') { hit = true; break; }
       }
       const pd = hit ? (side === 0 ? tdx - ddx : tdy - ddy) : 64;
-      zbuf[x] = pd; tz[x] = 1e9; ttop[x] = RH; lz[x] = 1e9; lbot[x] = 0;
+      zbuf[x] = pd; tz[x] = 1e9; ttop[x] = RH;
       if (hit) {
-        const hx = cam.x + pd * rdx, hy = cam.y + pd * rdy;
-        let wx = side === 0 ? hy : hx; wx -= Math.floor(wx);
+        let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
         let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
-        const unit = RH / pd, yb = hor + 0.5 * unit, fog = fogOf(pd), kS = side ? 0.78 : 1;
-        if (c === '#') {
-          // sınır kumulu: alçak kenar + yükselen yamaç
-          const h0 = bH(hx, hy);
-          for (let y = Math.max(0, Math.ceil(yb - h0 * unit)), yE = Math.min(RH, Math.ceil(yb)); y < yE; y++) {
-            const ty = clamp(((yb - y) / unit * 32) | 0, 0, 31); buf[y * RW + x] = shadePx(T.sand.d[(31 - ty) * 32 + tx], kS * 0.95, fog, false);
-          }
-          let topY = yb - h0 * unit;
-          for (let dd = pd + 0.02; dd < pd + 9; dd += 0.03 + dd * 0.008) {
-            const qx = cam.x + rdx * dd, qy = cam.y + rdy * dd;
-            if (Math.max(1 - qx, qx - (N - 1), 1 - qy, qy - (N - 1)) > 3.4) break;
-            const yy = hor + (0.5 - bH(qx, qy)) * RH / dd;
-            if (yy < topY) { const col = shadePx(bC(qx, qy), 1, fogOf(dd), false); for (let y = Math.max(0, Math.ceil(yy)), yE = Math.min(RH, Math.ceil(topY)); y < yE; y++) buf[y * RW + x] = col; topY = yy; }
-          }
-        } else {
-          const under = c === 'M' && from === 'u';
-          const tex = c === 'R' ? T.rock : under ? T.earth : T.mound;
-          const hh = c === 'R' ? rockH(hx, hy) : under ? 1 : bermH(hx, hy);
-          const top = yb - hh * unit, y0 = Math.max(0, Math.ceil(top)), y1 = Math.min(RH, Math.ceil(yb));
-          const k = kS * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fg = under ? 0 : fog;
-          if (c === 'R') {   // kaya katmanları zeminden yukarı; tepesi güneşte
-            for (let y = y0; y < y1; y++) { const ty = (((yb - y) / unit) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[(31 - ty) * 32 + tx], k * (y - top < unit * 0.06 ? 1.22 : 1), fg, false); }
-          } else {           // sığınak: doku üstten, üstteki kum seti düzensiz
-            for (let y = y0; y < y1; y++) { const ty = (((y - top) / unit) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fg, under); }
-          }
-        }
+        const under = c === 'M' && from === 'u';
+        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
+        const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
+        const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
+        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); }
       }
-      if (door >= 0 && hit) {
-        // dışarıdan kapıdan içeri bakış: içerideki tavan + kapının üstündeki kum setli lento
-        const du = RH / door, yL = hor - (0.62 - 0.5) * du, wallTop = hor - (hit ? 0.5 * RH / pd : 0);
-        for (let y = Math.max(0, Math.ceil(yL)), yE = Math.min(Math.ceil(wallTop), hor); y < yE; y++) {
-          const rd = 0.5 * RH / (hor - y); if (rd <= door) continue;
-          const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd, cc = cellAt(fx | 0, fy | 0);
-          if (cc !== 'u' && cc !== 'M') continue;
-          const tx2 = ((fx - Math.floor(fx)) * 32) & 31, ty2 = ((fy - Math.floor(fy)) * 32) & 31;
-          buf[y * RW + x] = shadePx(T.ceil.d[ty2 * 32 + tx2], Math.max(0.12, 0.9 - rd * 0.1) * 0.9, 0, true);
-        }
-        const ex = cam.x + rdx * door, ey = cam.y + rdy * door; let wx = doorS === 0 ? ey : ex; wx -= Math.floor(wx);
-        const tx = (wx * 32) | 0, top = hor + (0.5 - bermH(ex, ey)) * du, fg = fogOf(door);
-        for (let y = Math.max(0, Math.ceil(top)), yE = Math.min(RH, Math.ceil(yL)); y < yE; y++) {
-          const ty = (((y - top) / du) * 32) & 31; buf[y * RW + x] = shadePx(y >= yL - 1 ? pack(74, 50, 30) : T.mound.d[ty * 32 + tx], doorS ? 0.78 : 1, fg, false);
-        }
-        lz[x] = door; lbot[x] = Math.max(0, Math.ceil(yL));
-      }
-      for (let n = nT - 1; n >= 0; n--) {   // alçak bloklar uzaktan yakına
+      for (let n = nT - 1; n >= 0; n--) {
         const B = tB[n], d0 = tD[n], sd = tS[n];
-        const ex = cam.x + rdx * d0, ey = cam.y + rdy * d0, fog0 = fogOf(d0);
+        // yan perde: zeminden saçağa
+        const ex = cam.x + rdx * d0, ey = cam.y + rdy * d0, fog0 = Math.min(0.8, Math.pow(d0 / 20, 1.3));
         let wx = sd === 0 ? ey : ex; wx -= Math.floor(wx);
         let tx = (wx * 32) | 0; if ((sd === 0 && rdx > 0) || (sd === 1 && rdy < 0)) tx = 31 - tx;
-        const unit = RH / d0, yb = hor + 0.5 * unit, ye = yb - B.lip * unit;
+        const unit = RH / d0, yb = hor + 0.5 * unit, ye = yb - EAVE * unit;
         for (let y = Math.max(0, Math.ceil(ye)), yEnd = Math.min(RH, Math.ceil(yb)); y < yEnd; y++) {
-          const ty = clamp(((yb - y) / (B.lip * unit) * 32) | 0, 0, 31);
-          buf[y * RW + x] = B.k === 'T' ? shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false) : shadePx(T.sand.d[(31 - ty) * 32 + tx], sd ? 0.8 : 0.95, fog0, false);
+          const ty = clamp(((yb - y) / (EAVE * unit) * 32) | 0, 0, 31);
+          buf[y * RW + x] = shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false);
         }
-        let topY = ye;
-        for (let dd = d0 + 0.02, lim = d0 + 4; dd < lim; dd += 0.02 + dd * 0.005) {
+        // dam: çadırın içinden yürüyerek önden arkaya, görünür en üst sınırı yükselterek
+        let topY = ye; const stp = 0.025;
+        for (let dd = d0 + stp, lim = d0 + 4; dd < lim; dd += stp) {
           const qx = cam.x + rdx * dd, qy = cam.y + rdy * dd;
           if (qx < B.x0 || qx >= B.x1 || qy < B.y0 || qy >= B.y1) break;
-          const yy = hor + (0.5 - lH(B, qx, qy)) * RH / dd;
+          const yy = hor + (0.5 - tentH(B, qx, qy)) * RH / dd;
           if (yy < topY) {
-            const col = shadePx(lC(B, qx, qy), 1, fogOf(dd), false);
+            const col = roofPx(B, qx, qy, dd);
             for (let y = Math.max(0, Math.ceil(yy)), yEnd = Math.min(RH, Math.ceil(topY)); y < yEnd; y++) buf[y * RW + x] = col;
             topY = yy;
           }
@@ -787,11 +689,11 @@
       let seen = false;
       for (let x = x0; x < x1; x++) {
         if (s.ty >= zbuf[x]) continue;
-        const yLim = s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1, yS = s.ty > lz[x] ? Math.max(y0, lbot[x]) : y0;
-        if (yLim <= yS) continue;
+        const yLim = s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
+        if (yLim <= y0) continue;
         seen = true;
         let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
-        for (let y = yS; y < yLim; y++) {
+        for (let y = y0; y < yLim; y++) {
           const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx];
           if ((c >>> 24) > 128) buf[y * RW + x] = shadePx(c, k, fog, under && !s.glow);
         }
