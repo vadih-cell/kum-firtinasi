@@ -64,11 +64,33 @@
       h = Math.max(h, 0.85 * sm((R - Math.hypot(xm - cx, (y - cy) * 1.1)) / R));
     return h + 0.06 * Math.max(0, Math.sin(xm * 1.7 + 0.4) * Math.sin(y * 1.3));     // küçük dalgalanma
   }
-  function kampDuneH(x, y) {   // Çöl Kampı kum tepeleri (sınır + dört tepe), Deneme Alanı'ndaki gibi
+  // Çöl Kampı arazisi (sol yarıda tanımlı, sağa aynalanır): kum tepeleri, kayalar, sığınağa yaslanan kum ve sığınağın kum örtüsü
+  const KAMP_ROCKS = [   // [x, y, yarıçap, boy]: taş duvar blokları yerine yuvarlak, düzensiz kaya kümeleri
+    [14.0, 3.5, 0.95, 1.15], [13.8, 4.6, 0.9, 1.35], [14.2, 5.7, 1.0, 1.05], [13.9, 6.8, 0.85, 1.25], [14.1, 8.0, 0.9, 0.95],
+    [14.1, 22.5, 0.9, 1.0], [13.9, 23.6, 0.95, 1.3], [14.2, 24.7, 0.9, 1.1], [13.8, 25.9, 1.0, 1.4], [14.1, 27.0, 0.9, 1.05], [14.0, 28.2, 0.85, 1.2],
+    [12.5, 13.5, 0.7, 1.0], [14.5, 15.6, 0.75, 1.1], [14.4, 16.6, 0.7, 0.95],
+  ];
+  const KAMP_BUNKER = [4, 9, 11, 20];   // sığınağın dış çerçevesi (x0, y0, x1, y1)
+  function kampParts(x, y) {
     const xm = x < 16 ? x : 32 - x;
-    let h = 2.6 * sm(Math.max(1.7 - xm, 1.7 - y, y - 30.3) / 1.2);
-    for (const [cx, cy] of [[10, 3], [10, 28]]) h = Math.max(h, 1.5 * sm((1.75 - Math.hypot(xm - cx, (y - cy) * 0.9)) / 1.2));
-    return h;
+    let dune = 2.6 * sm(Math.max(1.7 - xm, 1.7 - y, y - 30.3) / 1.2);                                         // sınır kum tepesi
+    for (const [cx, cy] of [[10, 3], [10, 28]]) dune = Math.max(dune, 1.5 * sm((1.75 - Math.hypot(xm - cx, (y - cy) * 0.9)) / 1.2));
+    let rock = 0;
+    for (const [cx, cy, R, H] of KAMP_ROCKS) { const q = 1 - ((xm - cx) ** 2 + ((y - cy) * 0.85) ** 2) / (R * R); if (q > 0) rock = Math.max(rock, H * sm(q / 0.3)); }   // dik yamaçlı, üstü düzce kaya
+    if (rock > 0.2) rock += 0.05 * Math.sin(xm * 6.1 + y * 2.3) * Math.sin(y * 5.7 - xm * 1.9);           // pürüz
+    const [x0, y0, x1, y1] = KAMP_BUNKER, ex = Math.max(x0 - xm, 0, xm - x1), ey = Math.max(y0 - y, 0, y - y1), out = Math.hypot(ex, ey);
+    const inn = out > 0 ? 0 : Math.min(xm - x0, x1 - xm, y - y0, y1 - y);                                     // çerçevenin içinde kenara uzaklık
+    let berm = out > 0 ? 0.4 * (1 - sm(out / 0.35)) : inn < 0.5 ? 0.4 : 0;                                    // duvara yaslanan kum (duvarın dış yarısına kadar)
+    if (y > 12.4 && y < 14.6 && xm > 9.9) berm *= sm((Math.abs(y - 13.5) - 0.5) / 0.35);                      // doğu girişi açık
+    if (xm > 6.4 && xm < 8.6 && y > 18.9) berm *= sm((Math.abs(xm - 7.5) - 0.5) / 0.35);                      // güney girişi açık
+    return { dune, rock, berm };
+  }
+  const kampDuneH = (x, y) => { const p = kampParts(x, y); return Math.max(p.dune, p.rock, p.berm); };
+  const kampRock = (x, y) => kampParts(x, y).rock;
+  function kampCap(x, y) {   // sığınağın üstü: duvar boyundan (1) ortaya doğru hafif kabaran kum örtü; dışarıda 0
+    const xm = x < 16 ? x : 32 - x, [x0, y0, x1, y1] = KAMP_BUNKER;
+    if (xm < x0 || xm > x1 || y < y0 || y > y1) return 0;
+    return 1.0 + 0.42 * sm(Math.min(xm - x0, x1 - xm, (y - y0) * 0.8, (y1 - y) * 0.8) / 1.3) + 0.03 * Math.sin(xm * 2.3) * Math.sin(y * 1.9);
   }
   const DEMO_DECOR_L = [{ x: 5.5, y: 3.2, k: 'cali' }, { x: 12.5, y: 27.8, k: 'tas' }, { x: 4.8, y: 29, k: 'cali' }, { x: 13.4, y: 4.6, k: 'tas' }];
   const DEMO_MG_L = [{ x: 10.6, y: 11.2, a: 0 }, { x: 10.6, y: 20.8, a: 0 }];   // tepelerin üstünde, düşmana bakar
@@ -98,12 +120,19 @@
     };
     const SLOPE = def.slope || 1;   // yumuşak arazide çıkılabilen en dik eğim (1 = 45°)
     // Kum tepeli düz dünya (Çöl Kampı): tepe kareleri duvar değil, yumuşak yükseklik; geri kalan her şey eskisi gibi kare kare
-    const DUNE = def.dunes ? new Set(def.duneChars) : null, HD = DUNE ? new Float32Array(HW * HW) : null;
-    if (DUNE) for (let j = 0; j < HW; j++) for (let i = 0; i < HW; i++) HD[j * HW + i] = def.dunes(i / HR, j / HR);
+    const DUNE = def.dunes ? new Set(def.duneChars) : null, DR = 8, DW = N * DR + 1, HD = DUNE ? new Float32Array(DW * DW) : null;
+    const RK = DUNE ? new Float32Array(DW * DW) : null, HC = DUNE ? new Float32Array(DW * DW) : null;   // kaya yüksekliği (malzeme için) ve sığınak örtüsü (sadece görüntü)
+    if (DUNE) for (let j = 0; j < DW; j++) for (let i = 0; i < DW; i++) { const o = j * DW + i; HD[o] = def.dunes(i / DR, j / DR); RK[o] = def.rock ? def.rock(i / DR, j / DR) : 0; HC[o] = def.cap ? def.cap(i / DR, j / DR) : 0; }
     const hdAt = (x, y) => {
-      const fx = Math.max(0, Math.min(HW - 1.001, x * HR)), fy = Math.max(0, Math.min(HW - 1.001, y * HR)), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, o = iy * HW + ix;
-      return (HD[o] * (1 - ax) + HD[o + 1] * ax) * (1 - ay) + (HD[o + HW] * (1 - ax) + HD[o + HW + 1] * ax) * ay;
+      const fx = Math.max(0, Math.min(DW - 1.001, x * DR)), fy = Math.max(0, Math.min(DW - 1.001, y * DR)), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, o = iy * DW + ix;
+      return (HD[o] * (1 - ax) + HD[o + 1] * ax) * (1 - ay) + (HD[o + DW] * (1 - ax) + HD[o + DW + 1] * ax) * ay;
     };
+    const rkAt = (x, y) => {
+      const fx = Math.max(0, Math.min(DW - 1.001, x * DR)), fy = Math.max(0, Math.min(DW - 1.001, y * DR)), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, o = iy * DW + ix;
+      return (RK[o] * (1 - ax) + RK[o + 1] * ax) * (1 - ay) + (RK[o + DW] * (1 - ax) + RK[o + DW + 1] * ax) * ay;
+    };
+    const mdAt = (x, y) => { const r = rkAt(x, y); return r > 0.004 && r >= hdAt(x, y) - 1e-3 ? 1 : 0; };   // 1: kaya, 0: kum
+    const hcAt = (x, y) => { const fx = Math.max(0, Math.min(DW - 1, Math.round(x * DR))), fy = Math.max(0, Math.min(DW - 1, Math.round(y * DR))); return HC[fy * DW + fx]; };
     const SOLIDW = DUNE ? Object.fromEntries(Object.entries(SOLID).filter(([c]) => !DUNE.has(c))) : SOLID;
     const outG = (x, y) => x < 0 || y < 0 || x >= N || y >= N;
     const MGS = [];
@@ -196,7 +225,7 @@
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, h = hdAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
-    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
+    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
   // ---------- Cephe: kullanıcının krokisi (78x78, iki kat). Bu satırlar test/cephe_plan2.py çıktısından üretildi ----------
@@ -537,7 +566,7 @@
   }
 
   const WORLDS = {
-    kamp: makeWorld({ dunes: kampDuneH, duneChars: '#D', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
+    kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true,

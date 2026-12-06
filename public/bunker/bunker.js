@@ -1104,6 +1104,48 @@
     else { r = r * k + (HAZE[0] - r * k) * fogF; g = g * k + (HAZE[1] - g * k) * fogF; b = b * k + (HAZE[2] - b * k) * fogF; }
     return pack(r | 0, g | 0, b | 0);
   }
+
+  // Kum tepeli kamp: tek arazi noktasını çizer (sütun bilgisi dX/dRX/dRY, açık sınırlar dYL/dCT)
+  let dX = 0, dRX = 0, dRY = 0, dYL = 0, dCT = 0, ROCKL = null;
+  const sandMix = (fs, c, w) => pack((fs & 255) + ((c & 255) - (fs & 255)) * w | 0, ((fs >> 8) & 255) + (((c >> 8) & 255) - ((fs >> 8) & 255)) * w | 0, ((fs >> 16) & 255) + (((c >> 16) & 255) - ((fs >> 16) & 255)) * w | 0);
+  function duneSamp(d, h, cam, hor) {
+    const x = dX, f = WLD.hdAt, qx = cam.x + dRX * d, qy = cam.y + dRY * d, yy = hor + (0.5 - h) * RH / d, fog = fogOf(d);
+    const cp = WLD.hcAt(qx, qy);
+    if (cp > 0) {   // sığınağın kum örtüsü: sadece duvar boyunun (1) üstü; altı duvar/iç olarak kalır
+      const ya = Math.max(0, Math.ceil(hor + (0.5 - cp) * RH / d)), yb = Math.min(dYL, dCT, Math.ceil(hor - 0.5 * RH / d));
+      if (ya < yb) {
+        const col = shadePx(DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], 0.97, fog, false);
+        for (let y = ya; y < yb; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
+      }
+      if (ya < dCT) dCT = ya;
+    }
+    if (!(yy < dYL)) return;
+    const ya = Math.max(0, Math.ceil(yy)), ylim = dYL;
+    dYL = ya;
+    if (h <= 0.004 || ya >= ylim) return;
+    const fs = T.floorSand.d[(((qy - Math.floor(qy)) * 32) & 31) * 32 + (((qx - Math.floor(qx)) * 32) & 31)];
+    if (WLD.mdAt(qx, qy) === 1) {   // kaya: eski kaya dokusu (katmanlar yüksekliğe göre), satır satır; eğime göre ışık
+      if (!ROCKL) {   // 64 ışık seviyesinde hazır kaya renkleri
+        ROCKL = new Uint32Array(64 * 1024);
+        for (let l = 0; l < 64; l++) { const k = 0.5 + l / 63 * 0.62; for (let i = 0; i < 1024; i++) { const t = T.rock.d[i]; ROCKL[l * 1024 + i] = pack(Math.min(255, (t & 255) * k) | 0, Math.min(255, ((t >> 8) & 255) * k) | 0, Math.min(255, ((t >> 16) & 255) * k) | 0); } }
+      }
+      const e = 0.05, gx = (f(qx + e, qy) - f(qx - e, qy)) / (2 * e), gy = (f(qx, qy + e) - f(qx, qy - e)) / (2 * e), l = Math.hypot(gx, gy, 1);
+      const kb = Math.round(Math.max(0, (gx * 0.5 + gy * 0.35 + 0.8) / l / 1.006) * 63) * 1024;
+      const u = (((Math.abs(gx) > Math.abs(gy) ? qy : qx) * 1.3 * 32) | 0) & 31, dz = d / RH;
+      let z = 0.5 - (ya - hor) * dz;
+      for (let y = ya; y < ylim; y++, z -= dz) {
+        const o = y * RW + x; if (d >= DEP[o]) continue;
+        let c = ROCKL[kb + ((((z * 1.7) * 32) | 0) & 31) * 32 + u];
+        if (z < 0.1) c = sandMix(fs, c, Math.max(0, z) / 0.1);   // eteği zeminin kum dokusuna karışır
+        buf[o] = shadePx(c, 1, fog, false); DEP[o] = d; DUN[o] = d;
+      }
+    } else {
+      let c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
+      if (h < 0.25) c0 = sandMix(fs, c0, h / 0.25);   // eteğinde zeminin kum dokusuna karışır
+      const col = shadePx(c0, 1, fog, false);
+      for (let y = ya; y < ylim; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
+    }
+  }
   const visible = [];
   let devCam = null;   // ?dev: video/test için dışarıdan verilen kamera
   function render(now) {
@@ -1166,7 +1208,7 @@
           if (nT < 2 && (nT === 0 || tB[nT - 1] !== B)) { tD[nT] = side === 0 ? tdx - ddx : tdy - ddy; tS[nT] = side; tB[nT] = B; nT++; }
           continue;
         }
-        if (DD) { if (mx < 0 || my < 0 || mx >= N || my >= N) break; if (c === 'R' || c === 'M') { hit = true; break; } continue; }   // kum tepeleri duvar değil
+        if (DD) { if (mx < 0 || my < 0 || mx >= N || my >= N) break; if (c === 'M') { hit = true; break; } continue; }   // kum tepeleri ve kayalar duvar değil
         if (c === '#' || c === 'D' || c === 'R' || c === 'M') { hit = true; break; }
       }
       const pd = hit ? (side === 0 ? tdx - ddx : tdy - ddy) : 64;
@@ -1205,25 +1247,20 @@
         }
         if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
       }
-      if (DD) {   // kum tepeleri (Deneme Alanı'ndaki gibi yumuşak): önden arkaya, önündeki her şeyin arkasında kalır
+      if (DD) {   // kum tepeleri, kayalar, sığınağa yaslanan kum: önden arkaya, önündeki her şeyin arkasında kalır
         const f = WLD.hdAt, cut = 2.15 * RH;
-        let ylim = RH, d = 0.06;
-        while (d < 46 && ylim > 0 && ylim > hor - cut / d) {
-          const qx = cam.x + rdx * d, qy = cam.y + rdy * d, h = f(qx, qy), yy = hor + (0.5 - h) * RH / d;
-          if (yy < ylim) {
-            const ya = Math.max(0, Math.ceil(yy));
-            if (h > 0.004 && ya < ylim) {
-              let c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
-              if (h < 0.25) {   // eteğinde zeminin kum dokusuna karışır
-                const fs = T.floorSand.d[(((qy - Math.floor(qy)) * 32) & 31) * 32 + (((qx - Math.floor(qx)) * 32) & 31)], t = h / 0.25;
-                c0 = pack((fs & 255) + ((c0 & 255) - (fs & 255)) * t | 0, ((fs >> 8) & 255) + (((c0 >> 8) & 255) - ((fs >> 8) & 255)) * t | 0, ((fs >> 16) & 255) + (((c0 >> 16) & 255) - ((fs >> 16) & 255)) * t | 0);
-              }
-              const col = shadePx(c0, 1, Math.min(0.8, Math.pow(d / 20, 1.3)), false);
-              for (let y = ya; y < ylim; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
-            }
-            ylim = ya;
+        dX = x; dRX = rdx; dRY = rdy; dYL = RH; dCT = RH;
+        let d = 0.06, dP = d, hP = f(cam.x + rdx * d, cam.y + rdy * d);
+        while (d < 46 && dYL > 0 && dYL > hor - cut / d) {
+          const h = f(cam.x + rdx * d, cam.y + rdy * d);
+          if (h - hP > 0.05) {   // dik yükselişte sık örnek (ekranda 2 pikselden büyük sıçrama varsa): tarak gibi kenar olmasın
+            const n = Math.min(8, Math.ceil((h - hP) * RH / d / 2));
+            for (let s = 1; s < n; s++) { const ds = dP + (d - dP) * s / n; duneSamp(ds, f(cam.x + rdx * ds, cam.y + rdy * ds), cam, hor); }
           }
-          d += 0.015 + d * 0.012;
+          if (h > 0.004 || WLD.hcAt(cam.x + rdx * d, cam.y + rdy * d) > 0) duneSamp(d, h, cam, hor);
+          else { const yy = Math.ceil(hor + (0.5 - h) * RH / d); if (yy < dYL) dYL = Math.max(0, yy); }   // düz zemin: sadece açık sınırı ilerlet
+          dP = d; hP = h;
+          d += 0.018 + d * 0.013;
         }
       }
     }
