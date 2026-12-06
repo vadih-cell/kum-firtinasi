@@ -144,15 +144,26 @@
     const RK = DUNE ? new Float32Array(DW * DW) : null, HC = DUNE ? new Float32Array(DW * DW) : null, TB = DUNE ? new Uint8Array(DW * DW) : null;   // kaya yüksekliği, sığınak örtüsü, tahta perde (sadece görüntü)
     if (DUNE) for (let j = 0; j < DW; j++) for (let i = 0; i < DW; i++) { const o = j * DW + i; HD[o] = def.dunes(i / DR, j / DR); RK[o] = def.rock ? def.rock(i / DR, j / DR) : 0; HC[o] = def.cap ? def.cap(i / DR, j / DR) : 0; TB[o] = def.timber ? def.timber(i / DR, j / DR) : 0; }
     const CMX = DUNE ? new Float32Array(N * N) : null;   // kare başına en yüksek arazi (görüş/mermi için: sadece yükseltili kareler örneklenir)
-    if (DUNE) for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) { let m = 0; for (let j = cy * DR; j <= cy * DR + DR; j++) for (let i = cx * DR; i <= cx * DR + DR; i++) m = Math.max(m, HD[j * DW + i]); CMX[cy * N + cx] = m; }
+    const RMX = DUNE ? new Float32Array(N * N) : null, CF = DUNE ? new Uint8Array(N * N) : null;   // çizim için: arazi+örtü en yükseği; bayraklar 1 kaya, 2 çuval, 4 örtü
+    if (DUNE) for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) {
+      let m = 0, mc = 0, fl = 0;
+      for (let j = cy * DR; j <= cy * DR + DR; j++) for (let i = cx * DR; i <= cx * DR + DR; i++) { const o = j * DW + i; m = Math.max(m, HD[o]); mc = Math.max(mc, HC[o]); if (RK[o] > 0.004) fl |= 1; }
+      if (mc > 0) fl |= 4;
+      CMX[cy * N + cx] = m; RMX[cy * N + cx] = Math.max(m, mc); CF[cy * N + cx] = fl;
+    }
     const BAGS = [];   // çuval kutuları (aynalı): ayrı çizilir, keskin köşeli
     for (const [a, b, c, d, h] of def.bagsL || []) { BAGS.push({ x0: a, y0: b, x1: c, y1: d, h }); BAGS.push({ x0: N - c, y0: b, x1: N - a, y1: d, h }); }
     const RINGS = [];   // yarım daire çuval mevzileri (aynalı): nx bakış yönü (+1 doğu, -1 batı)
     for (const [cx, cy, ri, ro, h] of def.ringsL || []) { RINGS.push({ cx, cy, ri, ro, h, nx: 1 }); RINGS.push({ cx: N - cx, cy, ri, ro, h, nx: -1 }); }
-    const inRing = (q, x, y, m) => { const r = Math.hypot(x - q.cx, y - q.cy); return (x - q.cx) * q.nx > -m && r > q.ri - m && r < q.ro + m; };
+    const inRing = (q, x, y, m) => { const r = Math.sqrt((x - q.cx) * (x - q.cx) + (y - q.cy) * (y - q.cy)); return (x - q.cx) * q.nx > -m && r > q.ri - m && r < q.ro + m; };
     const inBag = (x, y) => { for (const q of BAGS) if (x > q.x0 - 0.14 && x < q.x1 + 0.14 && y > q.y0 - 0.14 && y < q.y1 + 0.14) return true; for (const q of RINGS) if (inRing(q, x, y, 0.14)) return true; return false; };
     const bagTop = (x, y) => { let h = 0; for (const q of BAGS) if (x > q.x0 - 0.13 && x < q.x1 + 0.13 && y > q.y0 - 0.13 && y < q.y1 + 0.13) h = Math.max(h, q.h); for (const q of RINGS) if (inRing(q, x, y, 0.13)) h = Math.max(h, q.h); return h; };   // çuval basamağı (kenar rampası dahil)
     const BAGCLIMB = 0.55;   // çuvalın üstüne tek adımda çıkılır
+    if (DUNE) {   // çuval/mevzi bulunan kareler (çizimde sadece bunlar denetlenir)
+      const mark = (x0, y0, x1, y1) => { for (let cy = Math.max(0, Math.floor(y0)); cy <= Math.min(N - 1, Math.floor(y1)); cy++) for (let cx = Math.max(0, Math.floor(x0)); cx <= Math.min(N - 1, Math.floor(x1)); cx++) CF[cy * N + cx] |= 2; };
+      for (const q of BAGS) mark(q.x0 - 0.2, q.y0 - 0.2, q.x1 + 0.2, q.y1 + 0.2);
+      for (const q of RINGS) mark(q.cx - q.ro - 0.2, q.cy - q.ro - 0.2, q.cx + q.ro + 0.2, q.cy + q.ro + 0.2);
+    }
     const DOORS = [];
     for (const d of def.doorsL || []) { DOORS.push({ x0: d.x, y0: d.y, x1: d.x + 1, y1: d.y + 1, ax: d.ax }); DOORS.push({ x0: N - d.x - 1, y0: d.y, x1: N - d.x, y1: d.y + 1, ax: d.ax }); }
     const hdAt = (x, y) => {
@@ -258,7 +269,7 @@
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, qx = x0 + 0.5 + (x1 - x0) * t, qy = y0 + 0.5 + (y1 - y0) * t, h = hdAt(qx, qy); if (h - hp > SLOPE * 0.25 + 1e-6 && !(bagTop(qx, qy) > 0 && h - hp <= BAGCLIMB)) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
-    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, BAGS, RINGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
+    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, RMX, CF, HD, RK, HC, DW, DR, DOORS, BAGS, RINGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
   // ---------- Cephe: kullanıcının krokisi (78x78, iki kat). Bu satırlar test/cephe_plan2.py çıktısından üretildi ----------

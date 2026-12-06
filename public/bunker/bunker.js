@@ -13,14 +13,14 @@
   const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
   const hex = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-  const pack = (r, g, b) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  const pack = (r, g, b) => (255 << 24) | (b << 16) | (g << 8) | r;   // işaretli tamsayı: küçük tamsayı olarak kalır (çöp toplayıcıya yük yok)
 
   // ============ DOKULAR ============
   function canvasTex(w, h, draw) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d'); draw(g, w, h);
     const d = g.getImageData(0, 0, w, h).data;
-    return { w, h, d: new Uint32Array(d.buffer.slice(0)), c };
+    return { w, h, d: new Int32Array(d.buffer.slice(0)), c };
   }
   let seed = 7; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const noise = (g, w, h, cols, n) => { for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect((rand() * w) | 0, (rand() * h) | 0, 1, 1); } };
@@ -538,8 +538,8 @@
       if (id === myId) { me.hp = hp; me.alive = !!alive; me.inRound = !!inR; if (me.needSync) { me.x = x; me.y = y; me.a = a; me.L = L || 0; me.needSync = false; } continue; }
       if (!alive && p.dead) continue;
       p.dead = !alive;
-      if (!p.t0 || Math.hypot(x - p.rx, y - p.ry) > 3) { p.rx = p.px = p.tx = x; p.ry = p.py = p.ty = y; p.ra = p.pa = p.ta = a; }
-      else { p.px = p.rx; p.py = p.ry; p.pa = p.ra; p.tx = x; p.ty = y; p.ta = a; }
+      if (!p.t0 || Math.hypot(x - p.rx, y - p.ry) > 3) { p.rx = p.px = p.tx = x; p.ry = p.py = p.ty = y; p.ra = p.pa = p.ta = a; p.hb = [now, x, y, a]; }
+      else { p.px = p.rx; p.py = p.ry; p.pa = p.ra; p.tx = x; p.ty = y; p.ta = a; const hb = p.hb || (p.hb = []); hb.push(now, x, y, a); if (hb.length > 48) hb.splice(0, hb.length - 48); }
       p.t0 = now;
     }
     if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = now + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
@@ -550,7 +550,7 @@
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
       p.L = s.L || 0;
       if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, eyeZ: null });
-      else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); }
+      else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); p.hb = [p.t0, s.x, s.y, s.a]; }
     }
     if (!r.spawns[myId]) { me.alive = false; me.inRound = false; }
     phase = 'countdown'; updateScreens();
@@ -711,8 +711,23 @@
     if (me.alive && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0, L: me.L || 0 }); }
     for (const p of players.values()) {
       if (p.id === myId || p.dead) continue;
-      const k = clamp((now - p.t0) / 60, 0, 1);
-      p.rx = p.px + (p.tx - p.px) * k; p.ry = p.py + (p.ty - p.py) * k; p.ra = p.pa + angDiff(p.ta, p.pa) * k;
+      const hb = p.hb, n = hb ? hb.length : 0;
+      if (n >= 8) {   // diğer oyuncular 80 ms geriden, gelen konumların arasından akıcı gösterilir: paket gecikip seyrekleşse de takılmaz
+        const rt = now - 80;
+        if (rt <= hb[0]) { p.rx = hb[1]; p.ry = hb[2]; p.ra = hb[3]; }
+        else if (rt >= hb[n - 4]) {   // en yeni konumdan da yeni: kısa süre aynı hızla sür, sonra dur
+          const e = Math.min(rt - hb[n - 4], 60) / (hb[n - 4] - hb[n - 8] || 1);
+          p.rx = hb[n - 3] + (hb[n - 3] - hb[n - 7]) * e; p.ry = hb[n - 2] + (hb[n - 2] - hb[n - 6]) * e; p.ra = hb[n - 1];
+          if (WLD.solid(p.rx, p.ry, p.L || 0)) { p.rx = hb[n - 3]; p.ry = hb[n - 2]; }
+        } else {
+          let i = n - 8; while (i > 0 && hb[i] > rt) i -= 4;
+          const t = (rt - hb[i]) / (hb[i + 4] - hb[i] || 1);
+          p.rx = hb[i + 1] + (hb[i + 5] - hb[i + 1]) * t; p.ry = hb[i + 2] + (hb[i + 6] - hb[i + 2]) * t; p.ra = hb[i + 3] + angDiff(hb[i + 7], hb[i + 3]) * t;
+        }
+      } else {
+        const k = clamp((now - p.t0) / 60, 0, 1);
+        p.rx = p.px + (p.tx - p.px) * k; p.ry = p.py + (p.ty - p.py) * k; p.ra = p.pa + angDiff(p.ta, p.pa) * k;
+      }
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].t > 350) puffs.splice(i, 1);
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
@@ -777,7 +792,7 @@
   function roofPx(B, qx, qy, dd) {
     const t = B.ax ? (qy - B.cy) / B.hy : (qx - B.cx) / B.hx, w = B.ax ? qy : qx;
     const c = Math.abs(t) < 0.06 ? ROOF[2] : ROOF[((w * 5) | 0) & 1];
-    return shadePx(c, t < 0 ? 1.18 : 0.78, Math.min(0.8, Math.pow(dd / 20, 1.3)), false);
+    return shadeQ(c, (t < 0 ? 1.18 : 0.78) * 256 | 0, (Math.min(0.8, Math.pow(dd / 20, 1.3))) * 256 | 0, false);
   }
   const tz = new Float32Array(RW), ttop = new Float32Array(RW), tD = [0, 0], tS = [0, 0], tB = [null, null];
 
@@ -809,7 +824,7 @@
             const tex = FT[curC] || T.floorSand, kk = curH < -0.6 ? 0.8 : curH < -0.1 ? 0.9 : 1;
             for (let y = ya; y < yb; y++) {
               const rd = k / (y - hor), fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
-              buf[y * RW + x] = shadePx(tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)], kk, fogOf(rd), false);
+              buf[y * RW + x] = shadeQ(tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)], (kk) * 256 | 0, (fogOf(rd)) * 256 | 0, false);
             }
             ylim = ya;
           }
@@ -822,7 +837,7 @@
           const wt = c === 'R' ? T.rock : T.sand, ya = Math.max(0, Math.ceil(hor + (eyeZ - 1) * unit)), yb = Math.min(ylim, Math.ceil(hor + (eyeZ - curH) * unit));
           for (let y = ya; y < yb; y++) {
             const z = eyeZ - (y - hor) / unit;
-            buf[y * RW + x] = z >= 0 ? shadePx(wt.d[(((1 - z) * 32) & 31) * 32 + tx], kS, fog, false) : shadePx(T.revet.d[(clamp((-z / 0.9 * 32) | 0, 8, 31)) * 32 + tx], kS * 0.85, fog, false);
+            buf[y * RW + x] = z >= 0 ? shadeQ(wt.d[(((1 - z) * 32) & 31) * 32 + tx], (kS) * 256 | 0, (fog) * 256 | 0, false) : shadeQ(T.revet.d[(clamp((-z / 0.9 * 32) | 0, 8, 31)) * 32 + tx], (kS * 0.85) * 256 | 0, (fog) * 256 | 0, false);
           }
           if (yb > ya) ylim = ya;
           zbuf[x] = dOut;
@@ -836,8 +851,8 @@
           const txb = ((wx * 32) | 0) & 31;
           for (let y = ya; y < yb; y++) {
             const z = eyeZ - (y - hor) / unit;
-            buf[y * RW + x] = z >= 0 ? shadePx(T.bagFace.d[clamp(((kH - z) / kH * 32) | 0, 0, 31) * 32 + txb], kS, fog, false)
-              : shadePx(T.revet.d[clamp((-z / 0.9 * 32) | 0, 8, 31) * 32 + tx], kS * 0.85, fog, false);
+            buf[y * RW + x] = z >= 0 ? shadeQ(T.bagFace.d[clamp(((kH - z) / kH * 32) | 0, 0, 31) * 32 + txb], (kS) * 256 | 0, (fog) * 256 | 0, false)
+              : shadeQ(T.revet.d[clamp((-z / 0.9 * 32) | 0, 8, 31) * 32 + tx], (kS * 0.85) * 256 | 0, (fog) * 256 | 0, false);
           }
           if (yb > ya) ylim = ya;
         } else if (nh > curH + 1e-4) {   // yükselen kenar: siper duvarı / basamak yüzü / çukur kenarı
@@ -845,7 +860,7 @@
           const tex = c === 'F' ? T.plank : (c === 'c' || curC === 'c') ? T.crater : nh >= -0.05 ? T.revet : T.plank;
           for (let y = ya; y < yb; y++) {
             const z = eyeZ - (y - hor) / unit, ty = clamp(((nh - z) / 0.9 * 32) | 0, 0, 31);
-            buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], kS * 0.9, fog, false);
+            buf[y * RW + x] = shadeQ(tex.d[ty * 32 + tx], (kS * 0.9) * 256 | 0, (fog) * 256 | 0, false);
           }
           if (yb > ya) ylim = ya;
         }
@@ -861,7 +876,7 @@
   let DC = null, DCW = 0; const DCR = 8;
   function buildDuneColors() {
     if (!WLD.smooth && !WLD.dunes) { DC = null; return; }
-    DCW = WLD.N * DCR; DC = new Uint32Array(DCW * DCW);
+    DCW = WLD.N * DCR; DC = new Int32Array(DCW * DCW);
     const f = WLD.floorAt, base = hex('#d6a05c'), sl = Math.hypot(-0.5, -0.35, 0.8), S0 = -0.5 / sl, S1 = -0.35 / sl, S2 = 0.8 / sl;
     for (let j = 0; j < DCW; j++) for (let i = 0; i < DCW; i++) {
       const qx = (i + 0.5) / DCR, qy = (j + 0.5) / DCR;
@@ -888,7 +903,7 @@
         if (yy < ylim) {
           const ya = Math.max(0, Math.ceil(yy));
           if (ya < ylim) {
-            const col = shadePx(DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], 1, fogOf(d), false);
+            const col = shadeQ(DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], 256, (fogOf(d)) * 256 | 0, false);
             for (let y = ya; y < ylim; y++) buf[y * RW + x] = col;
             ylim = ya;
           }
@@ -939,7 +954,7 @@
       CT[1][i] = (u === 'G' || u === 'g' || u === 'Q') ? T.tavanBeton : T.ceil;
     }
     // kum renk haritası (sınırın ötesi dahil): eğime göre gölgeli, rüzgâr dalgacıklı
-    const X0 = -34, DR = 4, DW = (N + 68) * DR, DCC = new Uint32Array(DW * DW), base = hex('#d6a05c'), f = W.hmap;
+    const X0 = -34, DR = 4, DW = (N + 68) * DR, DCC = new Int32Array(DW * DW), base = hex('#d6a05c'), f = W.hmap;
     const sl = Math.hypot(-0.5, -0.35, 0.8), S0 = -0.5 / sl, S1 = -0.35 / sl, S2 = 0.8 / sl;
     for (let j = 0; j < DW; j++) for (let i = 0; i < DW; i++) {
       const qx = X0 + (i + 0.5) / DR, qy = X0 + (j + 0.5) / DR;
@@ -1004,40 +1019,40 @@
         else if (flatS) {   // neredeyse düz çöl karesi: tek parça zemin
           const hc = LY.EAV[ei];
           if (eyeZ > hc) {
-            const k = (eyeZ - hc) * RH; clip(Math.ceil(hor + k / dOut), Math.ceil(hor + k / dPrev));
-            for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { const rd = k / (y - hor); buf[y * RW + x] = shadePx(dcAt(cam.x + rdx * rd, cam.y + rdy * rd), 1, fogC(rd), false); DEP[y * RW + x] = rd; }
+            const k = (eyeZ - hc) * RH; clip((Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dOut))) | 0), (Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dPrev))) | 0));
+            for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { const rd = k / (y - hor); buf[y * RW + x] = shadeQ(dcAt(cam.x + rdx * rd, cam.y + rdy * rd), 256, (fogC(rd)) * 256 | 0, false); DEP[y * RW + x] = rd; }
           }
         } else if (smooth) {
           let d = dPrev < 0.05 ? 0.05 : dPrev;
           while (d < dOut && on > 0) {
             const qx = cam.x + rdx * d, qy = cam.y + rdy * d, yy = Math.ceil(hor + (eyeZ - hS(qx, qy)) * RH / d);
             if (yy < RH) {
-              clip(yy, RH);
-              if (vn) { const col = shadePx(dcAt(qx, qy), 1, fogC(d), false); for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { buf[y * RW + x] = col; DEP[y * RW + x] = d; } }
+              clip((Math.max(-1, Math.min(RH + 1, yy)) | 0), (Math.max(-1, Math.min(RH + 1, RH)) | 0));
+              if (vn) { const col = shadeQ(dcAt(qx, qy), 256, (fogC(d)) * 256 | 0, false); for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { buf[y * RW + x] = col; DEP[y * RW + x] = d; } }
             }
             d += cam.q ? 0.015 + d * 0.006 : 0.025 + d * 0.013;
           }
         } else {
           const f = Fl[i], c = Cl[i], r = Rl[i], kd = under ? 1 : KD[i];
           if (c < INF && eyeZ > r) {   // çatı üstü (yukarıdan bakınca)
-            const k = (eyeZ - r) * RH; clip(Math.ceil(hor + k / dOut), Math.ceil(hor + k / dPrev));
+            const k = (eyeZ - r) * RH; clip((Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dOut))) | 0), (Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dPrev))) | 0));
             const tex = RT[i];
             for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { const rd = k / (y - hor), fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
-              buf[y * RW + x] = shadePx(tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)], 0.95, fogC(rd), false); DEP[y * RW + x] = rd; }
+              buf[y * RW + x] = shadeQ(tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)], (0.95) * 256 | 0, (fogC(rd)) * 256 | 0, false); DEP[y * RW + x] = rd; }
           }
           if (c < INF && eyeZ < c) {   // tavan (alttan)
-            const k = (c - eyeZ) * RH; clip(Math.ceil(hor - k / dPrev), Math.ceil(hor - k / dOut));
+            const k = (c - eyeZ) * RH; clip((Math.max(-1, Math.min(RH + 1, Math.ceil(hor - k / dPrev))) | 0), (Math.max(-1, Math.min(RH + 1, Math.ceil(hor - k / dOut))) | 0));
             const tex = CT[i];
             for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { const rd = k / (hor - y), fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
               const t = tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)];
-              buf[y * RW + x] = under ? shadePx(t, lmAt(fx, fy) * 0.85 * flick, 0, true) : shadePx(t, tex === T.palm ? 1.15 : kd * 0.8, fogC(rd), false); DEP[y * RW + x] = rd; }
+              buf[y * RW + x] = under ? shadeQ(t, (lmAt(fx, fy) * 0.85 * flick) * 256 | 0, 0, true) : shadeQ(t, (tex === T.palm ? 1.15 : kd * 0.8) * 256 | 0, (fogC(rd)) * 256 | 0, false); DEP[y * RW + x] = rd; }
           }
           if (eyeZ > f) {   // zemin
-            const k = (eyeZ - f) * RH; clip(Math.ceil(hor + k / dOut), Math.ceil(hor + k / dPrev));
+            const k = (eyeZ - f) * RH; clip((Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dOut))) | 0), (Math.max(-1, Math.min(RH + 1, Math.ceil(hor + k / dPrev))) | 0));
             const tex = FT[i], kk = kd * (f < -0.6 ? 0.86 : f < -0.1 ? 0.93 : 1);
             for (let v = 0; v < vn; v++) for (let y = VA[v]; y < VB[v]; y++) { const rd = k / (y - hor), fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
               const t = tex.d[(((fy - Math.floor(fy)) * 32) & 31) * 32 + (((fx - Math.floor(fx)) * 32) & 31)];
-              buf[y * RW + x] = under ? shadePx(t, lmAt(fx, fy) * flick, 0, true) : shadePx(t, kk, fogC(rd), false); DEP[y * RW + x] = rd; }
+              buf[y * RW + x] = under ? shadeQ(t, (lmAt(fx, fy) * flick) * 256 | 0, 0, true) : shadeQ(t, (kk) * 256 | 0, (fogC(rd)) * 256 | 0, false); DEP[y * RW + x] = rd; }
           }
         }
         if (dOut > DMAX || on === 0) break;
@@ -1074,7 +1089,7 @@
           if (!slab) { z0 = lo; z1 = Math.min(hi, bF); } else { if (bC >= INF) continue; z0 = Math.max(lo, bC); z1 = Math.min(hi, bR); }
           if (!(z1 > z0 + 1e-4)) continue;
           const zTop = Math.min(z1, 60), ya = Math.ceil(hor + (eyeZ - zTop) * unit), yb = Math.ceil(hor + (eyeZ - z0) * unit);
-          clip(ya, yb); if (!vn) continue;
+          clip((Math.max(-1, Math.min(RH + 1, ya)) | 0), (Math.max(-1, Math.min(RH + 1, yb)) | 0)); if (!vn) continue;
           // doku seçimi
           let tex, mode = 0, k0 = kS * kdA;   // mode 0: yüz boyunca ger, 1: birim (32 px = 1), 2: kum torbası/siper
           if (under) { tex = bch === 'H' ? T.celik : (ach === 'G' || ach === 'g' || ach === 'Q') ? T.beton : ach === 'r' ? T.tahta : T.earth; z0 = lo; z1 = hi < INF ? hi : z1; }
@@ -1094,7 +1109,7 @@
             else if (mode === 1) tc = tex.d[((((bF - z) * 32) | 0) & 31) * 32 + tx];
             else if (mode === 2) { if (z >= 0) tc = tex.d[((((bF - z) * 40) | 0) & 31) * 32 + tx]; else { tt = T.revet; tc = tt.d[clamp((-z / 0.9 * 32) | 0, 8, 31) * 32 + tx]; } }
             else tc = tex.d[clamp(((bF - z) / 0.9 * 32) | 0, 0, 31) * 32 + tx];
-            buf[y * RW + x] = under ? shadePx(tc, lt * kS, 0, true) : shadePx(tc, k0, fog, false); DEP[y * RW + x] = dOut;
+            buf[y * RW + x] = under ? shadeQ(tc, (lt * kS) * 256 | 0, 0, true) : shadeQ(tc, (k0) * 256 | 0, (fog) * 256 | 0, false); DEP[y * RW + x] = dOut;
           }
         }
         dPrev = dOut;
@@ -1106,6 +1121,14 @@
     }
   }
 
+  // shadePx'in tamsayı sürümü: k ve sis 256 ile çarpılmış tamsayı gelir (çağrıda ara sayı/çöp üretmez)
+  const HZ0 = HAZE[0], HZ1 = HAZE[1], HZ2 = HAZE[2];
+  function shadeQ(c, kq, fq, under) {
+    let r = ((c & 255) * kq) >> 8, g = (((c >> 8) & 255) * kq) >> 8, b = (((c >> 16) & 255) * kq) >> 8;
+    if (under) { g = (g * 236) >> 8; b = (b * 205) >> 8; }
+    else if (fq) { r += ((HZ0 - r) * fq) >> 8; g += ((HZ1 - g) * fq) >> 8; b += ((HZ2 - b) * fq) >> 8; }
+    return -16777216 | (b << 16) | (g << 8) | r;
+  }
   function shadePx(c, k, fogF, under) {
     let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
     if (under) { r = r * k; g = g * k * 0.92; b = b * k * 0.8; }
@@ -1113,55 +1136,112 @@
     return pack(r | 0, g | 0, b | 0);
   }
 
-  // Kum tepeli kamp: tek arazi noktasını çizer (sütun bilgisi dX/dRX/dRY, açık sınırlar dYL/dCT)
-  let dX = 0, dRX = 0, dRY = 0, dYL = 0, dCT = 0, dE = 0.5, dCE = 0, ROCKL = null;   // dE: göz yüksekliği, dCE: sığınak örtüsüne girilen uzaklık
+  // Kum tepeli kamp: tek arazi noktasını çizer (sütun dX, açık sınırlar dYL/dCT tamsayı)
+  let dX = 0, dYL = 0, dCT = 0, ROCKL = null;
+  const DV = new Float64Array(4);   // ışın x/y yönü, göz yüksekliği, örtüye giriş uzaklığı: ondalıklar ayrı dizide (değişken türü değişip kod yeniden derlenmesin)
   const sandMix = (fs, c, w) => pack((fs & 255) + ((c & 255) - (fs & 255)) * w | 0, ((fs >> 8) & 255) + (((c >> 8) & 255) - ((fs >> 8) & 255)) * w | 0, ((fs >> 16) & 255) + (((c >> 16) & 255) - ((fs >> 16) & 255)) * w | 0);
-  function duneSamp(d, h, cam, hor) {
-    const x = dX, E = dE, f = WLD.hdAt, qx = cam.x + dRX * d, qy = cam.y + dRY * d, yy = hor + (E - h) * RH / d, fog = fogOf(d);
-    const cp = WLD.hcAt(qx, qy);
-    if (cp <= 0) dCE = 0;
+  const DSD = new Float64Array(2), GS = new Float64Array(4);   // duneSamp'e uzaklık ve yükseklik; eğim örnekleri (ara sayı üretmeden)
+  function grad4(G, DWg, DRg, qx, qy) {   // G ızgarasında (qx±0,05, qy±0,05) dört çift doğrusal örnek → GS
+    const DWm = DWg - 1.001;
+    for (let k = 0; k < 4; k++) {
+      let gx = (qx + (k === 0 ? 0.05 : k === 1 ? -0.05 : 0)) * DRg, gy = (qy + (k === 2 ? 0.05 : k === 3 ? -0.05 : 0)) * DRg;
+      gx = gx < 0 ? 0 : gx > DWm ? DWm : gx; gy = gy < 0 ? 0 : gy > DWm ? DWm : gy;
+      const ix = gx | 0, iy = gy | 0, ax = gx - ix, ay = gy - iy, o = iy * DWg + ix;
+      GS[k] = (G[o] * (1 - ax) + G[o + 1] * ax) * (1 - ay) + (G[o + DWg] * (1 - ax) + G[o + DWg + 1] * ax) * ay;
+    }
+  }
+  function duneSamp(cam, hor) {
+    const d = DSD[0], h = DSD[1], x = dX, E = DV[2], qx = cam.x + DV[0] * d, qy = cam.y + DV[1] * d, yy = hor + (E - h) * RH / d, fog = FOGT[Math.min(1023, (d * 16) | 0)];
+    const DWg = WLD.DW, DRg = WLD.DR, icx = qx | 0, icy = qy | 0, fl = icx >= 0 && icy >= 0 && icx < N && icy < N ? WLD.CF[icy * N + icx] : 0;   // kare bayrakları: 1 kaya, 2 çuval, 4 örtü
+    const fa = 1 - fog, h0 = HAZE[0] * fog, h1 = HAZE[1] * fog, h2 = HAZE[2] * fog;   // sis (gölgeleme satır içinde)
+    const gcx = Math.round(qx * DRg), gcy = Math.round(qy * DRg), cp = (fl & 4) ? WLD.HC[(gcy < 0 ? 0 : gcy > DWg - 1 ? DWg - 1 : gcy) * DWg + (gcx < 0 ? 0 : gcx > DWg - 1 ? DWg - 1 : gcx)] : 0;
+    if (!(cp > 0)) DV[3] = 0;
     else {   // sığınağın kum örtüsü: sadece duvar boyunun (1) üstü; altı duvar/iç olarak kalır
-      if (!dCE) dCE = d;   // örtüye girildi: yukarıdan bakarken alt sınır girişteki duvar ağzı
-      const ya = Math.max(0, Math.ceil(hor + (E - cp) * RH / d)), yb = Math.min(dYL, dCT, Math.ceil(hor - (1 - E) * RH / (E < 1 ? d : dCE)));
+      if (DV[3] === 0) DV[3] = d;   // örtüye girildi: yukarıdan bakarken alt sınır girişteki duvar ağzı
+      const ya = Math.max(0, Math.ceil(hor + (E - cp) * RH / d)) | 0, yb = Math.min(dYL, dCT, Math.ceil(hor - (1 - E) * RH / (E < 1 ? d : DV[3]))) | 0;
       if (ya < yb) {
-        const col = shadePx(DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], 0.97, fog, false);
+        const t = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)], ka = 0.97 * fa;
+        const col = -16777216 | ((((t >> 16) & 255) * ka + h2) << 16) | ((((t >> 8) & 255) * ka + h1) << 8) | (((t & 255) * ka + h0) | 0);
         for (let y = ya; y < yb; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
       }
       if (ya < dCT) dCT = ya;
     }
     if (!(yy < dYL)) return;
-    const ya = Math.max(0, Math.ceil(yy)), ylim = dYL;
+    const ya = Math.max(0, Math.ceil(yy)) | 0, ylim = dYL;
     dYL = ya;
     if (h <= 0.004 || ya >= ylim) return;
     const fs = T.floorSand.d[(((qy - Math.floor(qy)) * 32) & 31) * 32 + (((qx - Math.floor(qx)) * 32) & 31)];
-    if (WLD.mdAt(qx, qy) === 1) {   // kaya: eski kaya dokusu (katmanlar yüksekliğe göre), satır satır; eğime göre ışık
+    let rock = false;
+    if (fl & 1) {   // kaya mı (mdAt'in aynısı: kaya yüksekliği arazinin tepesinde)
+      let gx = qx * DRg, gy = qy * DRg; const DWm = DWg - 1.001; gx = gx < 0 ? 0 : gx > DWm ? DWm : gx; gy = gy < 0 ? 0 : gy > DWm ? DWm : gy;
+      const ix = gx | 0, iy = gy | 0, ax = gx - ix, ay = gy - iy, o = iy * DWg + ix, RKg = WLD.RK;
+      const r = (RKg[o] * (1 - ax) + RKg[o + 1] * ax) * (1 - ay) + (RKg[o + DWg] * (1 - ax) + RKg[o + DWg + 1] * ax) * ay;
+      rock = r > 0.004 && r >= h - 1e-3;
+    }
+    if (rock) {   // kaya: eski kaya dokusu (katmanlar yüksekliğe göre), satır satır; eğime göre ışık
       if (!ROCKL) {   // 64 ışık seviyesinde hazır kaya renkleri
-        ROCKL = new Uint32Array(64 * 1024);
+        ROCKL = new Int32Array(64 * 1024);
         for (let l = 0; l < 64; l++) { const k = 0.5 + l / 63 * 0.62; for (let i = 0; i < 1024; i++) { const t = T.rock.d[i]; ROCKL[l * 1024 + i] = pack(Math.min(255, (t & 255) * k) | 0, Math.min(255, ((t >> 8) & 255) * k) | 0, Math.min(255, ((t >> 16) & 255) * k) | 0); } }
       }
-      const e = 0.05, gx = (f(qx + e, qy) - f(qx - e, qy)) / (2 * e), gy = (f(qx, qy + e) - f(qx, qy - e)) / (2 * e), l = Math.hypot(gx, gy, 1);
+      grad4(WLD.HD, DWg, DRg, qx, qy);
+      const gx = (GS[0] - GS[1]) / 0.1, gy = (GS[2] - GS[3]) / 0.1, l = Math.sqrt(gx * gx + gy * gy + 1);
       const kb = Math.round(Math.max(0, (gx * 0.5 + gy * 0.35 + 0.8) / l / 1.006) * 63) * 1024;
       const u = (((Math.abs(gx) > Math.abs(gy) ? qy : qx) * 1.3 * 32) | 0) & 31, dz = d / RH;
-      let z = E - (ya - hor) * dz;
-      for (let y = ya; y < ylim; y++, z -= dz) {
+      const fr = fs & 255, fg = (fs >> 8) & 255, fb = (fs >> 16) & 255;
+      for (let y = ya; y < ylim; y++) {
         const o = y * RW + x; if (d >= DEP[o]) continue;
-        let c = ROCKL[kb + ((((z * 1.7) * 32) | 0) & 31) * 32 + u];
-        if (z < 0.1) c = sandMix(fs, c, Math.max(0, z) / 0.1);   // eteği zeminin kum dokusuna karışır
-        buf[o] = shadePx(c, 1, fog, false); DEP[o] = d; DUN[o] = d;
+        const z = E - (y - hor) * dz;
+        const c = ROCKL[kb + ((((z * 1.7) * 32) | 0) & 31) * 32 + u];
+        let r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+        if (z < 0.1) { const w = (z > 0 ? z : 0) / 0.1; r = (fr + (r - fr) * w) | 0; g = (fg + (g - fg) * w) | 0; b = (fb + (b - fb) * w) | 0; }   // eteği zeminin kum dokusuna karışır
+        buf[o] = -16777216 | ((b * fa + h2) << 16) | ((g * fa + h1) << 8) | ((r * fa + h0) | 0); DEP[o] = d; DUN[o] = d;
       }
-    } else if (h > 0.04 && WLD.inBag(qx, qy)) {   // çuval: kutular olarak ayrıca çizildi; burada sadece arkasını örter
-    } else if (WLD.mdAt(qx, qy) >= 2 && WLD.mdAt(qx, qy) <= 3 && h > 0.06) {   // giriş kesiminin yanını tutan tahta perde
-      const m = WLD.mdAt(qx, qy), u = (((m === 2 ? qy : qx) * 32) | 0) & 31, dz = d / RH, k = m === 2 ? 0.82 : 0.95;
-      let z = E - (ya - hor) * dz;
-      for (let y = ya; y < ylim; y++, z -= dz) {
-        const o = y * RW + x; if (d >= DEP[o]) continue;
-        buf[o] = shadePx(T.tahta.d[((((0.4 - z) * 64) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = d; DUN[o] = d;
-      }
+    } else if ((fl & 2) && h > 0.04 && WLD.inBag(qx, qy)) {   // çuval: kutular olarak ayrıca çizildi; burada sadece arkasını örter
     } else {
-      let c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
-      if (h < 0.25) c0 = sandMix(fs, c0, h / 0.25);   // eteğinde zeminin kum dokusuna karışır
-      const col = shadePx(c0, 1, fog, false);
+      const c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
+      let r = c0 & 255, g = (c0 >> 8) & 255, b = (c0 >> 16) & 255;
+      if (h < 0.25) { const w = h / 0.25, fr = fs & 255, fg = (fs >> 8) & 255, fb = (fs >> 16) & 255; r = (fr + (r - fr) * w) | 0; g = (fg + (g - fg) * w) | 0; b = (fb + (b - fb) * w) | 0; }   // eteğinde zeminin kum dokusuna karışır
+      const col = -16777216 | ((b * fa + h2) << 16) | ((g * fa + h1) << 8) | ((r * fa + h0) | 0);
       for (let y = ya; y < ylim; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
+    }
+  }
+
+  // Kum tepeli kamp, bir sütun: önden arkaya kare kare yürür. Uzaklıklar sabit tablodan (tamsayı sayaç), ara değerler ortak dizide:
+  // bu sayede her adımda ara sayı (çöp) üretilmez, telefonda takılma olmaz.
+  const MD0 = 0.06, MC = 0.018 / 0.013, MR = 1.013, MINV = 1 / Math.log(MR), MDN = 290, MDT = new Float64Array(MDN), MS = new Float64Array(2);
+  for (let i = 0; i < MDN; i++) MDT[i] = (MD0 + MC) * Math.pow(MR, i) - MC;   // d(i+1) = d(i) + 0,018 + 0,013·d(i)
+  const mIdx = (d) => Math.max(0, Math.ceil(Math.log((d + MC) / (MD0 + MC)) * MINV - 1e-9)) | 0;
+  function duneMarch(x, cam, hor, E, rdx, rdy) {
+    const HG = WLD.HD, DWg = WLD.DW, DRg = WLD.DR, DWm = DWg - 1.001, cut = (2.65 - E) * RH, cx0 = cam.x, cy0 = cam.y;
+    dX = x; DV[0] = rdx; DV[1] = rdy; DV[2] = E; DV[3] = 0; dYL = RH; dCT = RH;
+    const RMX = WLD.RMX, CF = WLD.CF, irx = 1 / (rdx || 1e-9), iry = 1 / (rdy || 1e-9);
+    MS[0] = MD0; MS[1] = 1e9;   // önceki uzaklık, önceki yükseklik
+    for (let i = 0; i < MDN; i++) {
+      const d = MDT[i];
+      if (d >= 46 || !(dYL > 0 && dYL > hor - cut / d)) break;
+      const qx = cx0 + rdx * d, qy = cy0 + rdy * d, icx = Math.floor(qx), icy = Math.floor(qy), inMap = icx >= 0 && icy >= 0 && icx < N && icy < N;
+      if (inMap) {   // kare kare atla: düz kare tek adımda, görünmeyecek kare hiç örneklenmeden
+        const ci = icy * N + icx, top = RMX[ci];
+        const dEx = Math.min((rdx > 0 ? icx + 1 - cx0 : icx - cx0) * irx, (rdy > 0 ? icy + 1 - cy0 : icy - cy0) * iry) + 1e-4;
+        if (top <= 0.004) { const yy = Math.ceil(hor + E * RH / Math.max(d, dEx - 0.03)); if (yy < dYL) dYL = Math.max(0, yy) | 0; DV[3] = 0; i = Math.max(i, mIdx(dEx) - 1); MS[1] = 1e9; continue; }
+        if (hor + (E - top) * RH / (E > top ? dEx : d) >= dYL) { i = Math.max(i, mIdx(dEx) - 1); MS[1] = 1e9; continue; }
+      }
+      let gx = qx * DRg, gy = qy * DRg; gx = gx < 0 ? 0 : gx > DWm ? DWm : gx; gy = gy < 0 ? 0 : gy > DWm ? DWm : gy;
+      let ix = gx | 0, iy = gy | 0, ax = gx - ix, ay = gy - iy, o = iy * DWg + ix;
+      const h = (HG[o] * (1 - ax) + HG[o + 1] * ax) * (1 - ay) + (HG[o + DWg] * (1 - ax) + HG[o + DWg + 1] * ax) * ay;
+      const hP = MS[1], dP = MS[0];
+      if ((h - hP) * RH / d > 2) {   // dik yükselişte sık örnek (ekranda 2 pikselden büyük sıçrama varsa): tarak gibi kenar olmasın
+        const n = Math.min(10, Math.ceil((h - hP) * RH / d / 2));
+        for (let s = 1; s < n; s++) {
+          const ds = dP + (d - dP) * s / n;
+          gx = (cx0 + rdx * ds) * DRg; gy = (cy0 + rdy * ds) * DRg; gx = gx < 0 ? 0 : gx > DWm ? DWm : gx; gy = gy < 0 ? 0 : gy > DWm ? DWm : gy;
+          ix = gx | 0; iy = gy | 0; ax = gx - ix; ay = gy - iy; o = iy * DWg + ix;
+          DSD[0] = ds; DSD[1] = (HG[o] * (1 - ax) + HG[o + 1] * ax) * (1 - ay) + (HG[o + DWg] * (1 - ax) + HG[o + DWg + 1] * ax) * ay; duneSamp(cam, hor);
+        }
+      }
+      if (h > 0.004 || (inMap && (CF[icy * N + icx] & 4))) { DSD[0] = d; DSD[1] = h; duneSamp(cam, hor); }
+      else { const yy = Math.ceil(hor + (E - h) * RH / d); if (yy < dYL) dYL = Math.max(0, yy) | 0; DV[3] = 0; }   // düz zemin: sadece açık sınırı ilerlet
+      MS[0] = d; MS[1] = h;
     }
   }
   const visible = [];
@@ -1196,23 +1276,26 @@
       let fx = cam.x + rd * rx0, fy = cam.y + rd * ry0;
       const stx = rd * (rx1 - rx0) / RW, sty = rd * (ry1 - ry0) / RW;
       const fog = Math.min(0.8, Math.pow(rd / 20, 1.3)), uk = Math.max(0.12, 0.9 - rd * 0.1);
+      const fa = 1 - fog, h0 = HAZE[0] * fog, h1 = HAZE[1] * fog, h2 = HAZE[2] * fog, ug = uk * 0.92, ub = uk * 0.8;   // gölgeleme burada açık: çağrı/ara sayı yok
+      const FE = T.floorEarth.d, FR = T.floorRamp.d, FS = T.floorSand.d;
       for (let x = 0; x < RW; x++, fx += stx, fy += sty) {
-        const ix = fx | 0, iy = fy | 0;
+        const ix = fx | 0, iy = fy | 0, o = y * RW + x;
         const c = ix >= 0 && iy >= 0 && ix < N && iy < N ? GRID[iy][ix] : '#';
-        const tx = ((fx - ix) * 32) & 31, ty = ((fy - iy) * 32) & 31;
-        if (c === 'u') buf[y * RW + x] = shadePx(T.floorEarth.d[ty * 32 + tx], uk, 0, true);
-        else buf[y * RW + x] = shadePx((c === 'r' ? T.floorRamp : T.floorSand).d[ty * 32 + tx], 1, fog, false);
-        if (DD) DEP[y * RW + x] = rd;
+        const ti = (((fy - iy) * 32) & 31) * 32 + (((fx - ix) * 32) & 31);
+        if (c === 'u') { const t = FE[ti]; buf[o] = -16777216 | ((((t >> 16) & 255) * ub) << 16) | ((((t >> 8) & 255) * ug) << 8) | (((t & 255) * uk) | 0); }
+        else { const t = (c === 'r' ? FR : FS)[ti]; buf[o] = -16777216 | ((((t >> 16) & 255) * fa + h2) << 16) | ((((t >> 8) & 255) * fa + h1) << 8) | (((t & 255) * fa + h0) | 0); }
+        if (DD) DEP[o] = rd;
       }
     }
     if (E < 1) for (let y = Math.min(hor - 1, RH - 1); y >= 0; y--) {   // sığınak tavanı (boy 1), göz altındaysa
       const rd = ((1 - E) * RH) / (hor - y);
       let fx = cam.x + rd * rx0, fy = cam.y + rd * ry0;
-      const stx = rd * (rx1 - rx0) / RW, sty = rd * (ry1 - ry0) / RW, uk = Math.max(0.12, 0.9 - rd * 0.1);
+      const stx = rd * (rx1 - rx0) / RW, sty = rd * (ry1 - ry0) / RW, uk = Math.max(0.12, 0.9 - rd * 0.1) * 0.9, ug = uk * 0.92, ub = uk * 0.8, CE = T.ceil.d;
       for (let x = 0; x < RW; x++, fx += stx, fy += sty) {
         const ix = fx | 0, iy = fy | 0;
         if (ix < 0 || iy < 0 || ix >= N || iy >= N || GRID[iy][ix] !== 'u') continue;
-        buf[y * RW + x] = shadePx(T.ceil.d[(((fy - iy) * 32) & 31) * 32 + (((fx - ix) * 32) & 31)], uk * 0.9, 0, true); if (DD) DEP[y * RW + x] = rd;
+        const t = CE[(((fy - iy) * 32) & 31) * 32 + (((fx - ix) * 32) & 31)], o = y * RW + x;
+        buf[o] = -16777216 | ((((t >> 16) & 255) * ub) << 16) | ((((t >> 8) & 255) * ug) << 8) | (((t & 255) * uk) | 0); if (DD) DEP[o] = rd;
       }
     }
     // duvarlar
@@ -1245,7 +1328,8 @@
         const tex = c === 'R' ? T.rock : c === 'M' ? (under || (DD && from === 'r') ? T.earth : T.mound) : T.sand;   // kapı yanakları: düz toprak (tahta yok)
         const lh = RH / pd, top = hor - (1 - E) * lh, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + E * lh) | 0);
         const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
-        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); if (DD) DEP[y * RW + x] = pd; }
+        const TD = tex.d, wa = under ? k : k * (1 - fog), wg = under ? k * 0.92 : wa, wb = under ? k * 0.8 : wa, w0 = under ? 0 : HAZE[0] * fog, w1 = under ? 0 : HAZE[1] * fog, w2 = under ? 0 : HAZE[2] * fog;
+        for (let y = y0; y < y1; y++) { const t = TD[((((y - top) / lh) * 32) & 31) * 32 + tx], o = y * RW + x; buf[o] = -16777216 | ((((t >> 16) & 255) * wb + w2) << 16) | ((((t >> 8) & 255) * wg + w1) << 8) | (((t & 255) * wa + w0) | 0); if (DD) DEP[o] = pd; }
       }
       for (let n = nT - 1; n >= 0; n--) {
         const B = tB[n], d0 = tD[n], sd = tS[n];
@@ -1256,7 +1340,7 @@
         const unit = RH / d0, yb = hor + E * unit, ye = yb - EAVE * unit;
         for (let y = Math.max(0, Math.ceil(ye)), yEnd = Math.min(RH, Math.ceil(yb)); y < yEnd; y++) {
           const ty = clamp(((yb - y) / (EAVE * unit) * 32) | 0, 0, 31);
-          buf[y * RW + x] = shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false); if (DD) DEP[y * RW + x] = d0;
+          buf[y * RW + x] = shadeQ(T.tentSide.d[(31 - ty) * 32 + tx], (sd ? 0.72 : 0.92) * 256 | 0, (fog0) * 256 | 0, false); if (DD) DEP[y * RW + x] = d0;
         }
         // dam: çadırın içinden yürüyerek önden arkaya, görünür en üst sınırı yükselterek
         let topY = ye; const stp = 0.025;
@@ -1284,34 +1368,34 @@
           let wx = entX ? cam.y + rdy * t0 : cam.x + rdx * t0;
           const u = ((wx * 48) | 0) & 31, k = entX ? (rdx < 0 ? 0.95 : 0.78) : (rdy < 0 ? 1 : 0.82);
           const ya = Math.max(0, Math.ceil(hor - (h - E) * RH / t0)), yb = Math.min(RH, Math.ceil(hor + E * RH / t0));   // ön yüz: boy..zemin
-          for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = E - (y - hor) * t0 / RH; buf[o] = shadePx(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = t0; DUN[o] = t0; } }
+          for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = E - (y - hor) * t0 / RH; buf[o] = shadeQ(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], (k) * 256 | 0, (fog) * 256 | 0, false); DEP[o] = t0; DUN[o] = t0; } }
         }
         if (h < E) {   // üstü (göz hizasının altındaysa görünür)
           const kk = (E - h) * RH, ta = Math.max(0, Math.ceil(hor + kk / t1)), tb = Math.min(RH, Math.ceil(hor + kk / Math.max(t0, 0.03)));
-          for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadePx(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 1, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd; } }
+          for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadeQ(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 256, (fogOf(rd)) * 256 | 0, false); DEP[o] = rd; DUN[o] = rd; } }
         }
       }
       if (DD) for (const rg of WLD.RINGS) {   // yarım daire çuval mevzisi: dış/iç yüz (silindir), üstü
-        const ox = cam.x - rg.cx, oy = cam.y - rg.cy, qa = rdx * rdx + rdy * rdy, qb = 2 * (ox * rdx + oy * rdy);
-        const cut = (R) => { const qc = ox * ox + oy * oy - R * R, D = qb * qb - 4 * qa * qc; if (D <= 0) return null; const sq = Math.sqrt(D); return [(-qb - sq) / (2 * qa), (-qb + sq) / (2 * qa)]; };
-        const O = cut(rg.ro); if (!O) continue;
-        const I = cut(rg.ri), segs = I ? [[O[0], I[0], 1], [I[1], O[1], -1]] : [[O[0], O[1], 1]];   // giriş yüzü: 1 dış, -1 iç, 0 uç
-        const sx = rdx * rg.nx, s0 = ox * rg.nx, ts = Math.abs(sx) > 1e-9 ? -s0 / sx : null;
-        for (const sg of segs) {
-          let [a, b, ft] = sg;
-          if (ts === null) { if (s0 < 0) continue; } else if (sx > 0) { if (ts > a) { a = ts; ft = 0; } } else b = Math.min(b, ts);
+        const ox = cam.x - rg.cx, oy = cam.y - rg.cy, qa = rdx * rdx + rdy * rdy, qb = 2 * (ox * rdx + oy * rdy), oo = ox * ox + oy * oy;
+        const Do = qb * qb - 4 * qa * (oo - rg.ro * rg.ro); if (Do <= 0) continue;   // dış çember
+        const so = Math.sqrt(Do), o0 = (-qb - so) / (2 * qa), o1 = (-qb + so) / (2 * qa);
+        const Di = qb * qb - 4 * qa * (oo - rg.ri * rg.ri), si = Di > 0 ? Math.sqrt(Di) : 0, i0 = (-qb - si) / (2 * qa), i1 = (-qb + si) / (2 * qa);
+        const sx = rdx * rg.nx, s0 = ox * rg.nx, ts = Math.abs(sx) > 1e-9 ? -s0 / sx : 0;
+        for (let sgi = 0; sgi < (Di > 0 ? 2 : 1); sgi++) {   // halkanın ışın üstündeki parçaları (iç çember varsa iki parça); dizi/kapanış yok
+          let a = Di > 0 ? (sgi ? i1 : o0) : o0, b = Di > 0 ? (sgi ? o1 : i0) : o1, ft = sgi ? -1 : 1;   // giriş yüzü: 1 dış, -1 iç, 0 uç
+          if (Math.abs(sx) <= 1e-9) { if (s0 < 0) continue; } else if (sx > 0) { if (ts > a) { a = ts; ft = 0; } } else if (ts < b) b = ts;
           if (!(b > a) || b < 0.03) continue;
           const h = rg.h;
           if (a >= 0.03) {   // ön yüz
-            const qx = cam.x + rdx * a, qy = cam.y + rdy * a, nxx = ft ? (qx - rg.cx) * ft : -rg.nx, nyy = ft ? (qy - rg.cy) * ft : 0, nl = Math.hypot(nxx, nyy) || 1;
+            const qx = cam.x + rdx * a, qy = cam.y + rdy * a, nxx = ft ? (qx - rg.cx) * ft : -rg.nx, nyy = ft ? (qy - rg.cy) * ft : 0, nl = Math.sqrt(nxx * nxx + nyy * nyy) || 1;
             const k = 0.89 + 0.085 * nxx / nl + 0.09 * nyy / nl, fog = fogOf(a);
             const u = ft ? ((Math.atan2(qy - rg.cy, qx - rg.cx) * rg.ro * 48) | 0) & 31 : ((qy * 48) | 0) & 31;
             const ya = Math.max(0, Math.ceil(hor - (h - E) * RH / a)), yb = Math.min(RH, Math.ceil(hor + E * RH / a));
-            for (let y = ya; y < yb; y++) { const o = y * RW + x; if (a < DEP[o]) { const z = E - (y - hor) * a / RH; buf[o] = shadePx(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = a; DUN[o] = a; } }
+            for (let y = ya; y < yb; y++) { const o = y * RW + x; if (a < DEP[o]) { const z = E - (y - hor) * a / RH; buf[o] = shadeQ(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], (k) * 256 | 0, (fog) * 256 | 0, false); DEP[o] = a; DUN[o] = a; } }
           }
           if (h < E) {   // üstü
             const kk = (E - h) * RH, ta = Math.max(0, Math.ceil(hor + kk / b)), tb = Math.min(RH, Math.ceil(hor + kk / Math.max(a, 0.03)));
-            for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadePx(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 1, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd; } }
+            for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadeQ(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 256, (fogOf(rd)) * 256 | 0, false); DEP[o] = rd; DUN[o] = rd; } }
           }
         }
       }
@@ -1326,31 +1410,16 @@
           const ya = Math.max(0, Math.ceil(hor - (1 - E) * RH / t0)), yb = Math.min(RH, Math.ceil(hor - (HD - E) * RH / t0));
           let wx = entX ? cam.y + rdy * t0 : cam.x + rdx * t0; wx -= Math.floor(wx);
           const tx = (wx * 32) | 0, fog = fogOf(t0);
-          for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = E - (y - hor) * t0 / RH; buf[o] = shadePx(T.kiris.d[clamp(((1 - z) / (1 - HD) * 32) | 0, 0, 31) * 32 + tx], entX ? 0.8 : 0.95, fog, false); DEP[o] = t0; DUN[o] = t0; } }
+          for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = E - (y - hor) * t0 / RH; buf[o] = shadeQ(T.kiris.d[clamp(((1 - z) / (1 - HD) * 32) | 0, 0, 31) * 32 + tx], (entX ? 0.8 : 0.95) * 256 | 0, (fog) * 256 | 0, false); DEP[o] = t0; DUN[o] = t0; } }
         }
         const k = (HD - E) * RH, ya = Math.max(0, Math.ceil(hor - k / t0)), yb = Math.min(RH, Math.ceil(hor - k / t1));   // tavan tahtası (göz altındaysa)
         if (k > 0) for (let y = ya; y < yb; y++) {
           const o = y * RW + x, rd = k / (hor - y); if (rd >= DEP[o]) continue;
           const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
-          buf[o] = shadePx(T.ceil.d[((((dr.ax === 'x' ? fx : fy) * 32) | 0) & 31) * 32 + ((((dr.ax === 'x' ? fy : fx) * 32) | 0) & 31)], 0.75, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd;
+          buf[o] = shadeQ(T.ceil.d[((((dr.ax === 'x' ? fx : fy) * 32) | 0) & 31) * 32 + ((((dr.ax === 'x' ? fy : fx) * 32) | 0) & 31)], (0.75) * 256 | 0, (fogOf(rd)) * 256 | 0, false); DEP[o] = rd; DUN[o] = rd;
         }
       }
-      if (DD) {   // kum tepeleri, kayalar, sığınağa yaslanan kum: önden arkaya, önündeki her şeyin arkasında kalır
-        const f = WLD.hdAt, cut = (2.65 - E) * RH;   // en yüksek kum tepesi 2,6
-        dX = x; dRX = rdx; dRY = rdy; dYL = RH; dCT = RH; dE = E; dCE = 0;
-        let d = 0.06, dP = d, hP = f(cam.x + rdx * d, cam.y + rdy * d);
-        while (d < 46 && dYL > 0 && dYL > hor - cut / d) {
-          const h = f(cam.x + rdx * d, cam.y + rdy * d);
-          if ((h - hP) * RH / d > 2) {   // dik yükselişte sık örnek (ekranda 2 pikselden büyük sıçrama varsa): tarak gibi kenar olmasın
-            const n = Math.min(10, Math.ceil((h - hP) * RH / d / 2));
-            for (let s = 1; s < n; s++) { const ds = dP + (d - dP) * s / n; duneSamp(ds, f(cam.x + rdx * ds, cam.y + rdy * ds), cam, hor); }
-          }
-          if (h > 0.004 || WLD.hcAt(cam.x + rdx * d, cam.y + rdy * d) > 0) duneSamp(d, h, cam, hor);
-          else { const yy = Math.ceil(hor + (E - h) * RH / d); if (yy < dYL) dYL = Math.max(0, yy); dCE = 0; }   // düz zemin: sadece açık sınırı ilerlet
-          dP = d; hP = h;
-          d += 0.018 + d * 0.013;
-        }
-      }
+      if (DD) duneMarch(x, cam, hor, E, rdx, rdy);   // kum tepeleri, kayalar, sığınağa yaslanan kum: önden arkaya
     }
     }
     // sprite'lar
@@ -1392,13 +1461,13 @@
       for (let x = x0; x < x1; x++) {
         if (DD) {   // kamp: piksel piksel uzaklık (yükseltiden bakınca duvar/çadır/tepe üstünden görünür)
           let any = false; let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
-          for (let y = y0; y < y1; y++) { const o = y * RW + x; if (s.ty >= DEP[o]) continue; const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx]; if ((c >>> 24) > 128) { buf[o] = shadePx(c, k, fog, under && !s.glow); any = true; } }
+          for (let y = y0; y < y1; y++) { const o = y * RW + x; if (s.ty >= DEP[o]) continue; const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx]; if ((c >>> 24) > 128) { buf[o] = shadeQ(c, (k) * 256 | 0, (fog) * 256 | 0, under && !s.glow); any = true; } }
           if (any) seen = true; continue;
         }
         if (s.ty >= zbuf[x]) continue;
         if (lay) {
           let any = false; let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
-          for (let y = y0; y < y1; y++) { if (s.ty >= DEP[y * RW + x]) continue; const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx]; if ((c >>> 24) > 128) { buf[y * RW + x] = shadePx(c, k, fog, under && !s.glow); any = true; } }
+          for (let y = y0; y < y1; y++) { if (s.ty >= DEP[y * RW + x]) continue; const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx]; if ((c >>> 24) > 128) { buf[y * RW + x] = shadeQ(c, (k) * 256 | 0, (fog) * 256 | 0, under && !s.glow); any = true; } }
           if (any) seen = true; continue;
         }
         const yLim = WLD.smooth ? Math.min(y1, ylimB(x, s.ty)) : WLD.heights ? Math.min(y1, ylimAt(x, s.ty)) : s.ty > tz[x] ? Math.min(y1, ttop[x]) : y1;
@@ -1408,7 +1477,7 @@
         for (let y = y0; y < yLim; y++) {
           if (DD && DUN[y * RW + x] <= s.ty) continue;   // kum tepesinin arkasında
           const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx];
-          if ((c >>> 24) > 128) buf[y * RW + x] = shadePx(c, k, fog, under && !s.glow);
+          if ((c >>> 24) > 128) buf[y * RW + x] = shadeQ(c, (k) * 256 | 0, (fog) * 256 | 0, under && !s.glow);
         }
       }
       if (s.p && seen && s.p.alive && s.ty < 16) visible.push({ p: s.p, x: scx, y: top, d: s.ty });
