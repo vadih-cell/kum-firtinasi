@@ -17,7 +17,7 @@
     '#...MuuuuuM.....',
     '#...MuuuuuM.....',
     '#...MuuMuuM.....',
-    '#.a.MuuuuurrR...',
+    '#.a.Muuuuurr....',
     '#...MuuuuuM.....',
     '#...MuuMuuM...R.',
     '#...MuuauuM...R.',
@@ -68,7 +68,7 @@
   const KAMP_ROCKS = [   // [x, y, yarıçap, boy]: taş duvar blokları yerine yuvarlak, düzensiz kaya kümeleri
     [14.0, 3.5, 0.95, 1.15], [13.8, 4.6, 0.9, 1.35], [14.2, 5.7, 1.0, 1.05], [13.9, 6.8, 0.85, 1.25], [14.1, 8.0, 0.9, 0.95],
     [14.1, 22.5, 0.9, 1.0], [13.9, 23.6, 0.95, 1.3], [14.2, 24.7, 0.9, 1.1], [13.8, 25.9, 1.0, 1.4], [14.1, 27.0, 0.9, 1.05], [14.0, 28.2, 0.85, 1.2],
-    [12.5, 13.5, 0.7, 1.0], [14.5, 15.6, 0.75, 1.1], [14.4, 16.6, 0.7, 0.95],
+    [14.5, 15.6, 0.75, 1.1], [14.4, 16.6, 0.7, 0.95],
   ];
   const KAMP_BUNKER = [4, 9, 11, 20];   // sığınağın dış çerçevesi (x0, y0, x1, y1)
   function kampParts(x, y) {
@@ -81,21 +81,26 @@
     const [x0, y0, x1, y1] = KAMP_BUNKER, ex = Math.max(x0 - xm, 0, xm - x1), ey = Math.max(y0 - y, 0, y - y1), out = Math.hypot(ex, ey);
     const inn = out > 0 ? 0 : Math.min(xm - x0, x1 - xm, y - y0, y1 - y);                                     // çerçevenin içinde kenara uzaklık
     let berm = out > 0 ? 0.4 * (1 - sm(out / 0.35)) : inn < 0.5 ? 0.4 : 0;                                    // duvara yaslanan kum (duvarın dış yarısına kadar)
-    const nS = y > 19.5 && Math.abs(xm - 7.5) < 1.35, nE = xm > 10.5 && Math.abs(y - 13.5) < 1.35;           // girişlerin iki yanı: üstü düz kum seti
-    if ((nS || nE) && out > 0) berm = Math.max(berm, 0.45 * (1 - sm((out - 0.65) / 0.3)));
-    if ((nS && Math.abs(xm - 7.5) < 0.505) || (nE && Math.abs(y - 13.5) < 0.505)) berm = 0;                  // giriş kesimi, kapı genişliğinde (yanlarını tahta perde tutar)
+    const nS = y > 19.5 && Math.abs(xm - 7.5) < 1.35, nE = xm > 10.5 && Math.abs(y - 13.5) < 1.35;
+    if (nS && out > 0) berm = Math.max(berm, 0.45 * (1 - sm((out - 0.65) / 0.3)));                         // güney girişinin iki yanı: üstü düz kum seti
+    if ((nS && Math.abs(xm - 7.5) < 0.505) || (nE && Math.abs(y - 13.5) < 0.505)) berm = 0;                  // giriş kesimi, kapı genişliğinde
+    berm = Math.max(berm, kampBags(xm, y));                                                                   // doğu girişi: çuval duvarlar ve mitralyöz siperi
     return { dune, rock, berm };
   }
   const kampDuneH = (x, y) => { const p = kampParts(x, y); return Math.max(p.dune, p.rock, p.berm); };
   const kampRock = (x, y) => kampParts(x, y).rock;
+  // Doğu girişi (sol yarıda): iki yanda çuval duvar, önünde alçak mitralyöz siperi (nişancı üstünden ateş eder). Kutular: [x0, y0, x1, y1, boy]
+  const KAMP_BAGS_L = [[11.0, 12.25, 11.95, 13.0, 0.5], [11.0, 14.0, 11.95, 14.75, 0.5],
+    [12.9, 12.85, 13.3, 14.15, 0.36], [12.75, 12.45, 13.15, 12.85, 0.36], [12.75, 14.15, 13.15, 14.55, 0.36]];
+  function kampBags(xm, y) { let h = 0; for (const [a, b, c, d, hh] of KAMP_BAGS_L) if (xm >= a && xm <= c && y >= b && y <= d) h = Math.max(h, hh); return h; }
   // giriş kesiminin iki yanındaki kum yığını tahta perdeyle tutulur (sadece görüntü: malzeme)
   const kampTimber = (x, y) => {   // 2: güney girişinin perdesi (yüzü x sabit), 3: doğu girişinin (yüzü y sabit)
     const xm = x < 16 ? x : 32 - x;
     if (y > 19.9 && y < 21.05 && Math.abs(Math.abs(xm - 7.5) - 0.56) < 0.12) return 2;
-    if (xm > 10.9 && xm < 12.05 && Math.abs(Math.abs(y - 13.5) - 0.56) < 0.12) return 3;
     return 0;
   };
   const KAMP_DOORS_L = [{ x: 10, y: 13, ax: 'x' }, { x: 7, y: 19, ax: 'y' }];   // duvardaki giriş kareleri: tahta kasa (direk, lento, tavan)
+  const KAMP_MG_L = [{ x: 12.72, y: 13.5, a: 0 }];   // doğu girişindeki mitralyöz (karşı tarafa bakar)
   function kampCap(x, y) {   // sığınağın üstü: duvar boyundan (1) ortaya doğru hafif kabaran kum örtü; dışarıda 0
     const xm = x < 16 ? x : 32 - x, [x0, y0, x1, y1] = KAMP_BUNKER;
     if (xm < x0 || xm > x1 || y < y0 || y > y1) return 0;
@@ -133,6 +138,9 @@
     const DUNE = def.dunes ? new Set(def.duneChars) : null, DR = 8, DW = N * DR + 1, HD = DUNE ? new Float32Array(DW * DW) : null;
     const RK = DUNE ? new Float32Array(DW * DW) : null, HC = DUNE ? new Float32Array(DW * DW) : null, TB = DUNE ? new Uint8Array(DW * DW) : null;   // kaya yüksekliği, sığınak örtüsü, tahta perde (sadece görüntü)
     if (DUNE) for (let j = 0; j < DW; j++) for (let i = 0; i < DW; i++) { const o = j * DW + i; HD[o] = def.dunes(i / DR, j / DR); RK[o] = def.rock ? def.rock(i / DR, j / DR) : 0; HC[o] = def.cap ? def.cap(i / DR, j / DR) : 0; TB[o] = def.timber ? def.timber(i / DR, j / DR) : 0; }
+    const BAGS = [];   // çuval kutuları (aynalı): ayrı çizilir, keskin köşeli
+    for (const [a, b, c, d, h] of def.bagsL || []) { BAGS.push({ x0: a, y0: b, x1: c, y1: d, h }); BAGS.push({ x0: N - c, y0: b, x1: N - a, y1: d, h }); }
+    const inBag = (x, y) => { for (const q of BAGS) if (x > q.x0 - 0.14 && x < q.x1 + 0.14 && y > q.y0 - 0.14 && y < q.y1 + 0.14) return true; return false; };
     const DOORS = [];
     for (const d of def.doorsL || []) { DOORS.push({ x0: d.x, y0: d.y, x1: d.x + 1, y1: d.y + 1, ax: d.ax }); DOORS.push({ x0: N - d.x - 1, y0: d.y, x1: N - d.x, y1: d.y + 1, ax: d.ax }); }
     const hdAt = (x, y) => {
@@ -237,7 +245,7 @@
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, h = hdAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
-    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
+    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, BAGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
   // ---------- Cephe: kullanıcının krokisi (78x78, iki kat). Bu satırlar test/cephe_plan2.py çıktısından üretildi ----------
@@ -578,7 +586,7 @@
   }
 
   const WORLDS = {
-    kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, timber: kampTimber, doorsL: KAMP_DOORS_L, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
+    kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, timber: kampTimber, doorsL: KAMP_DOORS_L, mgL: KAMP_MG_L, bagsL: KAMP_BAGS_L, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true,

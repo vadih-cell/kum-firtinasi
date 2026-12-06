@@ -1147,7 +1147,8 @@
         if (z < 0.1) c = sandMix(fs, c, Math.max(0, z) / 0.1);   // eteği zeminin kum dokusuna karışır
         buf[o] = shadePx(c, 1, fog, false); DEP[o] = d; DUN[o] = d;
       }
-    } else if (WLD.mdAt(qx, qy) >= 2 && h > 0.06) {   // giriş kesiminin yanını tutan tahta perde
+    } else if (h > 0.04 && WLD.inBag(qx, qy)) {   // çuval: kutular olarak ayrıca çizildi; burada sadece arkasını örter
+    } else if (WLD.mdAt(qx, qy) >= 2 && WLD.mdAt(qx, qy) <= 3 && h > 0.06) {   // giriş kesiminin yanını tutan tahta perde
       const m = WLD.mdAt(qx, qy), u = (((m === 2 ? qy : qx) * 32) | 0) & 31, dz = d / RH, k = m === 2 ? 0.82 : 0.95;
       let z = 0.5 - (ya - hor) * dz;
       for (let y = ya; y < ylim; y++, z -= dz) {
@@ -1261,6 +1262,22 @@
           }
         }
         if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
+      }
+      if (DD) for (const bg of WLD.BAGS) {   // çuval duvarlar: ön yüz çuval sıraları, üstü çuval
+        const ix = 1 / (rdx || 1e-9), iy = 1 / (rdy || 1e-9);
+        const ax0 = (bg.x0 - cam.x) * ix, ax1 = (bg.x1 - cam.x) * ix, ay0 = (bg.y0 - cam.y) * iy, ay1 = (bg.y1 - cam.y) * iy;
+        const txn = Math.min(ax0, ax1), txf = Math.max(ax0, ax1), tyn = Math.min(ay0, ay1), tyf = Math.max(ay0, ay1);
+        const t0 = Math.max(txn, tyn), t1 = Math.min(txf, tyf);
+        if (!(t1 > t0) || t0 < 0.03) continue;
+        const entX = txn > tyn, h = bg.h, fog = fogOf(t0);
+        let wx = entX ? cam.y + rdy * t0 : cam.x + rdx * t0;
+        const u = ((wx * 48) | 0) & 31, k = entX ? (rdx < 0 ? 0.95 : 0.78) : (rdy < 0 ? 1 : 0.82);
+        const ya = Math.max(0, Math.ceil(hor - (h - 0.5) * RH / t0)), yb = Math.min(RH, Math.ceil(hor + 0.5 * RH / t0));   // ön yüz: boy..zemin
+        for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = 0.5 - (y - hor) * t0 / RH; buf[o] = shadePx(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = t0; DUN[o] = t0; } }
+        if (h < 0.5) {   // üstü (göz hizasının altındaysa görünür)
+          const kk = (0.5 - h) * RH, ta = Math.max(0, Math.ceil(hor + kk / t1)), tb = Math.min(RH, Math.ceil(hor + kk / t0));
+          for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadePx(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 1, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd; } }
+        }
       }
       if (DD) for (const dr of WLD.DOORS) {   // sığınak girişleri: tahta kasa (lento kirişi + tavan tahtası)
         const ix = 1 / (rdx || 1e-9), iy = 1 / (rdy || 1e-9);
