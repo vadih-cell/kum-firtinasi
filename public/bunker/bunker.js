@@ -1242,7 +1242,7 @@
         let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
         let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
         const under = c === 'M' && from === 'u';
-        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : DD && from === 'r' ? T.kasa : T.mound) : T.sand;
+        const tex = c === 'R' ? T.rock : c === 'M' ? (under || (DD && from === 'r') ? T.earth : T.mound) : T.sand;   // kapı yanakları: düz toprak (tahta yok)
         const lh = RH / pd, top = hor - (1 - E) * lh, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + E * lh) | 0);
         const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
         for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); if (DD) DEP[y * RW + x] = pd; }
@@ -1289,6 +1289,30 @@
         if (h < E) {   // üstü (göz hizasının altındaysa görünür)
           const kk = (E - h) * RH, ta = Math.max(0, Math.ceil(hor + kk / t1)), tb = Math.min(RH, Math.ceil(hor + kk / Math.max(t0, 0.03)));
           for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadePx(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 1, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd; } }
+        }
+      }
+      if (DD) for (const rg of WLD.RINGS) {   // yarım daire çuval mevzisi: dış/iç yüz (silindir), üstü
+        const ox = cam.x - rg.cx, oy = cam.y - rg.cy, qa = rdx * rdx + rdy * rdy, qb = 2 * (ox * rdx + oy * rdy);
+        const cut = (R) => { const qc = ox * ox + oy * oy - R * R, D = qb * qb - 4 * qa * qc; if (D <= 0) return null; const sq = Math.sqrt(D); return [(-qb - sq) / (2 * qa), (-qb + sq) / (2 * qa)]; };
+        const O = cut(rg.ro); if (!O) continue;
+        const I = cut(rg.ri), segs = I ? [[O[0], I[0], 1], [I[1], O[1], -1]] : [[O[0], O[1], 1]];   // giriş yüzü: 1 dış, -1 iç, 0 uç
+        const sx = rdx * rg.nx, s0 = ox * rg.nx, ts = Math.abs(sx) > 1e-9 ? -s0 / sx : null;
+        for (const sg of segs) {
+          let [a, b, ft] = sg;
+          if (ts === null) { if (s0 < 0) continue; } else if (sx > 0) { if (ts > a) { a = ts; ft = 0; } } else b = Math.min(b, ts);
+          if (!(b > a) || b < 0.03) continue;
+          const h = rg.h;
+          if (a >= 0.03) {   // ön yüz
+            const qx = cam.x + rdx * a, qy = cam.y + rdy * a, nxx = ft ? (qx - rg.cx) * ft : -rg.nx, nyy = ft ? (qy - rg.cy) * ft : 0, nl = Math.hypot(nxx, nyy) || 1;
+            const k = 0.89 + 0.085 * nxx / nl + 0.09 * nyy / nl, fog = fogOf(a);
+            const u = ft ? ((Math.atan2(qy - rg.cy, qx - rg.cx) * rg.ro * 48) | 0) & 31 : ((qy * 48) | 0) & 31;
+            const ya = Math.max(0, Math.ceil(hor - (h - E) * RH / a)), yb = Math.min(RH, Math.ceil(hor + E * RH / a));
+            for (let y = ya; y < yb; y++) { const o = y * RW + x; if (a < DEP[o]) { const z = E - (y - hor) * a / RH; buf[o] = shadePx(T.bagR.d[((((h - z) * 48) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = a; DUN[o] = a; } }
+          }
+          if (h < E) {   // üstü
+            const kk = (E - h) * RH, ta = Math.max(0, Math.ceil(hor + kk / b)), tb = Math.min(RH, Math.ceil(hor + kk / Math.max(a, 0.03)));
+            for (let y = ta; y < tb; y++) { const o = y * RW + x, rd = kk / (y - hor); if (rd < DEP[o]) { const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd; buf[o] = shadePx(T.bagTop.d[((((fy * 32) | 0) & 31) * 32) + (((fx * 32) | 0) & 31)], 1, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd; } }
+          }
         }
       }
       if (DD) for (const dr of WLD.DOORS) {   // sığınak girişleri: tahta kasa (lento kirişi + tavan tahtası)

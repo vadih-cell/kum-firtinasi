@@ -89,10 +89,16 @@
   }
   const kampDuneH = (x, y) => { const p = kampParts(x, y); return Math.max(p.dune, p.rock, p.berm); };
   const kampRock = (x, y) => kampParts(x, y).rock;
-  // Doğu girişi (sol yarıda): U biçimli çuval siperi — iki yanda çuval duvar, önünde alçak mitralyöz siperi (nişancı üstünden ateş eder).
-  // Çuvalların üstüne çıkılır (basamak). Kutular: [x0, y0, x1, y1, boy]
-  const KAMP_BAGS_L = [[11.0, 12.3, 12.9, 13.0, 0.5], [11.0, 14.0, 12.9, 14.7, 0.5], [12.9, 12.3, 13.4, 14.7, 0.36]];
-  function kampBags(xm, y) { let h = 0; for (const [a, b, c, d, hh] of KAMP_BAGS_L) if (xm >= a && xm <= c && y >= b && y <= d) h = Math.max(h, hh); return h; }
+  // Doğu girişi (sol yarıda): kapıya yaslanan yarım daire, alçak çuval mitralyöz mevzisi. Nişancı göz hizası (0,5) çuvalın (0,36) üstünde:
+  // mitralyöz döndüğü her açıda (±75°) üstünden ateş eder. Çuvalın üstüne çıkılır. Halka: [merkez x, y, iç yarıçap, dış yarıçap, boy] (doğuya bakar)
+  const KAMP_BAGS_L = [];
+  const KAMP_RINGS_L = [[11.0, 13.5, 0.95, 1.3, 0.36]];
+  function kampBags(xm, y) {
+    let h = 0;
+    for (const [a, b, c, d, hh] of KAMP_BAGS_L) if (xm >= a && xm <= c && y >= b && y <= d) h = Math.max(h, hh);
+    for (const [cx, cy, ri, ro, hh] of KAMP_RINGS_L) { const r = Math.hypot(xm - cx, y - cy); if (xm >= cx && r >= ri && r <= ro) h = Math.max(h, hh); }
+    return h;
+  }
   // giriş kesiminin iki yanındaki kum yığını tahta perdeyle tutulur (sadece görüntü: malzeme)
   const kampTimber = (x, y) => {   // 2: güney girişinin perdesi (yüzü x sabit), 3: doğu girişinin (yüzü y sabit)
     const xm = x < 16 ? x : 32 - x;
@@ -100,7 +106,7 @@
     return 0;
   };
   const KAMP_DOORS_L = [{ x: 10, y: 13, ax: 'x' }, { x: 7, y: 19, ax: 'y' }];   // duvardaki giriş kareleri: tahta kasa (direk, lento, tavan)
-  const KAMP_MG_L = [{ x: 12.72, y: 13.5, a: 0 }];   // doğu girişindeki mitralyöz (karşı tarafa bakar)
+  const KAMP_MG_L = [{ x: 11.72, y: 13.5, a: 0 }];   // doğu girişindeki mitralyöz (karşı tarafa bakar)
   function kampCap(x, y) {   // sığınağın üstü: duvar boyundan (1) ortaya doğru hafif kabaran kum örtü; dışarıda 0
     const xm = x < 16 ? x : 32 - x, [x0, y0, x1, y1] = KAMP_BUNKER;
     if (xm < x0 || xm > x1 || y < y0 || y > y1) return 0;
@@ -142,8 +148,11 @@
     if (DUNE) for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) { let m = 0; for (let j = cy * DR; j <= cy * DR + DR; j++) for (let i = cx * DR; i <= cx * DR + DR; i++) m = Math.max(m, HD[j * DW + i]); CMX[cy * N + cx] = m; }
     const BAGS = [];   // çuval kutuları (aynalı): ayrı çizilir, keskin köşeli
     for (const [a, b, c, d, h] of def.bagsL || []) { BAGS.push({ x0: a, y0: b, x1: c, y1: d, h }); BAGS.push({ x0: N - c, y0: b, x1: N - a, y1: d, h }); }
-    const inBag = (x, y) => { for (const q of BAGS) if (x > q.x0 - 0.14 && x < q.x1 + 0.14 && y > q.y0 - 0.14 && y < q.y1 + 0.14) return true; return false; };
-    const bagTop = (x, y) => { let h = 0; for (const q of BAGS) if (x > q.x0 - 0.13 && x < q.x1 + 0.13 && y > q.y0 - 0.13 && y < q.y1 + 0.13) h = Math.max(h, q.h); return h; };   // çuval basamağı (kenar rampası dahil)
+    const RINGS = [];   // yarım daire çuval mevzileri (aynalı): nx bakış yönü (+1 doğu, -1 batı)
+    for (const [cx, cy, ri, ro, h] of def.ringsL || []) { RINGS.push({ cx, cy, ri, ro, h, nx: 1 }); RINGS.push({ cx: N - cx, cy, ri, ro, h, nx: -1 }); }
+    const inRing = (q, x, y, m) => { const r = Math.hypot(x - q.cx, y - q.cy); return (x - q.cx) * q.nx > -m && r > q.ri - m && r < q.ro + m; };
+    const inBag = (x, y) => { for (const q of BAGS) if (x > q.x0 - 0.14 && x < q.x1 + 0.14 && y > q.y0 - 0.14 && y < q.y1 + 0.14) return true; for (const q of RINGS) if (inRing(q, x, y, 0.14)) return true; return false; };
+    const bagTop = (x, y) => { let h = 0; for (const q of BAGS) if (x > q.x0 - 0.13 && x < q.x1 + 0.13 && y > q.y0 - 0.13 && y < q.y1 + 0.13) h = Math.max(h, q.h); for (const q of RINGS) if (inRing(q, x, y, 0.13)) h = Math.max(h, q.h); return h; };   // çuval basamağı (kenar rampası dahil)
     const BAGCLIMB = 0.55;   // çuvalın üstüne tek adımda çıkılır
     const DOORS = [];
     for (const d of def.doorsL || []) { DOORS.push({ x0: d.x, y0: d.y, x1: d.x + 1, y1: d.y + 1, ax: d.ax }); DOORS.push({ x0: N - d.x - 1, y0: d.y, x1: N - d.x, y1: d.y + 1, ax: d.ax }); }
@@ -250,7 +259,7 @@
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, qx = x0 + 0.5 + (x1 - x0) * t, qy = y0 + 0.5 + (y1 - y0) * t, h = hdAt(qx, qy); if (h - hp > SLOPE * 0.25 + 1e-6 && !(bagTop(qx, qy) > 0 && h - hp <= BAGCLIMB)) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
-    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, BAGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
+    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, BAGS, RINGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
   // ---------- Cephe: kullanıcının krokisi (78x78, iki kat). Bu satırlar test/cephe_plan2.py çıktısından üretildi ----------
@@ -591,7 +600,7 @@
   }
 
   const WORLDS = {
-    kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, timber: kampTimber, doorsL: KAMP_DOORS_L, mgL: KAMP_MG_L, bagsL: KAMP_BAGS_L, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
+    kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, doorsL: KAMP_DOORS_L, mgL: KAMP_MG_L, bagsL: KAMP_BAGS_L, ringsL: KAMP_RINGS_L, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true,
