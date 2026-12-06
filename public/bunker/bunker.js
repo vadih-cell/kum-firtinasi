@@ -136,6 +136,14 @@
         if (x % 2 === 0) for (let k = 1; k <= 7; k++) { const col = k > 5 ? cd : c; P(col, W(x + Math.round(k * 0.6)), W(y - k)); P(col, W(x + Math.round(k * 0.6)), W(y + k)); }
         P(cr, x, W(y)); } };
       frond(2, '#8e9a52', '#6e7a3c', '#c8b878'); frond(18, '#c2b070', '#9a8a54', '#e0d098'); }),
+    kasa: canvasTex(32, 32, (g) => { g.fillStyle = '#6e5032'; g.fillRect(0, 0, 32, 32);   // giriş yanı: dikey tahta kaplama, iki uçta kalın direk
+      for (let x = 0; x < 32; x += 5) { g.fillStyle = '#82603c'; g.fillRect(x, 0, 1, 32); g.fillStyle = '#4e3620'; g.fillRect(x + 4, 0, 1, 32); }
+      for (const x of [0, 26]) { g.fillStyle = '#4a321c'; g.fillRect(x, 0, 6, 32); g.fillStyle = '#6a4a2a'; g.fillRect(x + 1, 0, 3, 32); g.fillStyle = '#2e1e10'; g.fillRect(x + 5, 0, 1, 32); }
+      noise(g, 32, 32, ['#5e4228', '#76573a'], 40); }),
+    kiris: canvasTex(32, 32, (g) => { g.fillStyle = '#5a3e24'; g.fillRect(0, 0, 32, 32);   // lento: yatay kalın kiriş
+      for (let y = 2; y < 32; y += 5) { g.fillStyle = '#6e4e2e'; g.fillRect(0, y, 32, 1); }
+      g.fillStyle = '#3a2614'; g.fillRect(0, 31, 32, 1); g.fillRect(0, 0, 32, 1); g.fillStyle = '#2a1a0c'; g.fillRect(5, 14, 2, 2); g.fillRect(25, 14, 2, 2);
+      noise(g, 32, 32, ['#4e341e', '#664628'], 40); }),
     basamak: canvasTex(32, 32, (g) => { for (let y = 0; y < 32; y += 8) { g.fillStyle = '#3a2a1a'; g.fillRect(0, y, 32, 8); g.fillStyle = '#7a5a38'; g.fillRect(0, y, 32, 5); g.fillStyle = '#9a7a50'; g.fillRect(0, y, 32, 1); }
       g.fillStyle = '#4a3420'; g.fillRect(0, 0, 2, 32); g.fillRect(30, 0, 2, 32); }),
     kumOrtu: canvasTex(32, 32, (g) => { g.fillStyle = '#ccA066'; g.fillRect(0, 0, 32, 32); noise(g, 32, 32, ['#c09258', '#d8ac70', '#b48650'], 160);
@@ -1139,6 +1147,13 @@
         if (z < 0.1) c = sandMix(fs, c, Math.max(0, z) / 0.1);   // eteği zeminin kum dokusuna karışır
         buf[o] = shadePx(c, 1, fog, false); DEP[o] = d; DUN[o] = d;
       }
+    } else if (WLD.mdAt(qx, qy) >= 2 && h > 0.06) {   // giriş kesiminin yanını tutan tahta perde
+      const m = WLD.mdAt(qx, qy), u = (((m === 2 ? qy : qx) * 32) | 0) & 31, dz = d / RH, k = m === 2 ? 0.82 : 0.95;
+      let z = 0.5 - (ya - hor) * dz;
+      for (let y = ya; y < ylim; y++, z -= dz) {
+        const o = y * RW + x; if (d >= DEP[o]) continue;
+        buf[o] = shadePx(T.tahta.d[((((0.4 - z) * 64) | 0) & 31) * 32 + u], k, fog, false); DEP[o] = d; DUN[o] = d;
+      }
     } else {
       let c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
       if (h < 0.25) c0 = sandMix(fs, c0, h / 0.25);   // eteğinde zeminin kum dokusuna karışır
@@ -1217,7 +1232,7 @@
         let wx = side === 0 ? cam.y + pd * rdy : cam.x + pd * rdx; wx -= Math.floor(wx);
         let tx = (wx * 32) | 0; if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 31 - tx;
         const under = c === 'M' && from === 'u';
-        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
+        const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : DD && from === 'r' ? T.kasa : T.mound) : T.sand;
         const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
         const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
         for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); if (DD) DEP[y * RW + x] = pd; }
@@ -1247,14 +1262,34 @@
         }
         if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
       }
+      if (DD) for (const dr of WLD.DOORS) {   // sığınak girişleri: tahta kasa (lento kirişi + tavan tahtası)
+        const ix = 1 / (rdx || 1e-9), iy = 1 / (rdy || 1e-9);
+        const ax0 = (dr.x0 - cam.x) * ix, ax1 = (dr.x1 - cam.x) * ix, ay0 = (dr.y0 - cam.y) * iy, ay1 = (dr.y1 - cam.y) * iy;
+        const txn = Math.min(ax0, ax1), txf = Math.max(ax0, ax1), tyn = Math.min(ay0, ay1), tyf = Math.max(ay0, ay1);
+        const t0 = Math.max(txn, tyn, 0.02), t1 = Math.min(txf, tyf);
+        if (!(t1 > t0)) continue;
+        const HD = 0.82, entX = txn > tyn;   // girilen yüz: x düzlemi mi
+        if ((entX ? 'x' : 'y') === dr.ax && t0 > 0.03) {   // açık yüzden girildi: lento kirişinin ön yüzü
+          const ya = Math.max(0, Math.ceil(hor - 0.5 * RH / t0)), yb = Math.min(RH, Math.ceil(hor - (HD - 0.5) * RH / t0));
+          let wx = entX ? cam.y + rdy * t0 : cam.x + rdx * t0; wx -= Math.floor(wx);
+          const tx = (wx * 32) | 0, fog = fogOf(t0);
+          for (let y = ya; y < yb; y++) { const o = y * RW + x; if (t0 < DEP[o]) { const z = 0.5 - (y - hor) * t0 / RH; buf[o] = shadePx(T.kiris.d[clamp(((1 - z) / (1 - HD) * 32) | 0, 0, 31) * 32 + tx], entX ? 0.8 : 0.95, fog, false); DEP[o] = t0; DUN[o] = t0; } }
+        }
+        const k = (HD - 0.5) * RH, ya = Math.max(0, Math.ceil(hor - k / t0)), yb = Math.min(RH, Math.ceil(hor - k / t1));   // tavan tahtası
+        for (let y = ya; y < yb; y++) {
+          const o = y * RW + x, rd = k / (hor - y); if (rd >= DEP[o]) continue;
+          const fx = cam.x + rdx * rd, fy = cam.y + rdy * rd;
+          buf[o] = shadePx(T.ceil.d[((((dr.ax === 'x' ? fx : fy) * 32) | 0) & 31) * 32 + ((((dr.ax === 'x' ? fy : fx) * 32) | 0) & 31)], 0.75, fogOf(rd), false); DEP[o] = rd; DUN[o] = rd;
+        }
+      }
       if (DD) {   // kum tepeleri, kayalar, sığınağa yaslanan kum: önden arkaya, önündeki her şeyin arkasında kalır
         const f = WLD.hdAt, cut = 2.15 * RH;
         dX = x; dRX = rdx; dRY = rdy; dYL = RH; dCT = RH;
         let d = 0.06, dP = d, hP = f(cam.x + rdx * d, cam.y + rdy * d);
         while (d < 46 && dYL > 0 && dYL > hor - cut / d) {
           const h = f(cam.x + rdx * d, cam.y + rdy * d);
-          if (h - hP > 0.05) {   // dik yükselişte sık örnek (ekranda 2 pikselden büyük sıçrama varsa): tarak gibi kenar olmasın
-            const n = Math.min(8, Math.ceil((h - hP) * RH / d / 2));
+          if ((h - hP) * RH / d > 2) {   // dik yükselişte sık örnek (ekranda 2 pikselden büyük sıçrama varsa): tarak gibi kenar olmasın
+            const n = Math.min(10, Math.ceil((h - hP) * RH / d / 2));
             for (let s = 1; s < n; s++) { const ds = dP + (d - dP) * s / n; duneSamp(ds, f(cam.x + rdx * ds, cam.y + rdy * ds), cam, hor); }
           }
           if (h > 0.004 || WLD.hcAt(cam.x + rdx * d, cam.y + rdy * d) > 0) duneSamp(d, h, cam, hor);
