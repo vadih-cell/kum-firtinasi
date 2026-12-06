@@ -64,6 +64,12 @@
       h = Math.max(h, 0.85 * sm((R - Math.hypot(xm - cx, (y - cy) * 1.1)) / R));
     return h + 0.06 * Math.max(0, Math.sin(xm * 1.7 + 0.4) * Math.sin(y * 1.3));     // küçük dalgalanma
   }
+  function kampDuneH(x, y) {   // Çöl Kampı kum tepeleri (sınır + dört tepe), Deneme Alanı'ndaki gibi
+    const xm = x < 16 ? x : 32 - x;
+    let h = 2.6 * sm(Math.max(1.7 - xm, 1.7 - y, y - 30.3) / 1.2);
+    for (const [cx, cy] of [[10, 3], [10, 28]]) h = Math.max(h, 1.5 * sm((1.75 - Math.hypot(xm - cx, (y - cy) * 0.9)) / 1.2));
+    return h;
+  }
   const DEMO_DECOR_L = [{ x: 5.5, y: 3.2, k: 'cali' }, { x: 12.5, y: 27.8, k: 'tas' }, { x: 4.8, y: 29, k: 'cali' }, { x: 13.4, y: 4.6, k: 'tas' }];
   const DEMO_MG_L = [{ x: 10.6, y: 11.2, a: 0 }, { x: 10.6, y: 20.8, a: 0 }];   // tepelerin üstünde, düşmana bakar
 
@@ -91,14 +97,23 @@
       return (HF[o] * (1 - ax) + HF[o + 1] * ax) * (1 - ay) + (HF[o + HW] * (1 - ax) + HF[o + HW + 1] * ax) * ay;
     };
     const SLOPE = def.slope || 1;   // yumuşak arazide çıkılabilen en dik eğim (1 = 45°)
+    // Kum tepeli düz dünya (Çöl Kampı): tepe kareleri duvar değil, yumuşak yükseklik; geri kalan her şey eskisi gibi kare kare
+    const DUNE = def.dunes ? new Set(def.duneChars) : null, HD = DUNE ? new Float32Array(HW * HW) : null;
+    if (DUNE) for (let j = 0; j < HW; j++) for (let i = 0; i < HW; i++) HD[j * HW + i] = def.dunes(i / HR, j / HR);
+    const hdAt = (x, y) => {
+      const fx = Math.max(0, Math.min(HW - 1.001, x * HR)), fy = Math.max(0, Math.min(HW - 1.001, y * HR)), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy, o = iy * HW + ix;
+      return (HD[o] * (1 - ax) + HD[o + 1] * ax) * (1 - ay) + (HD[o + HW] * (1 - ax) + HD[o + HW + 1] * ax) * ay;
+    };
+    const SOLIDW = DUNE ? Object.fromEntries(Object.entries(SOLID).filter(([c]) => !DUNE.has(c))) : SOLID;
+    const outG = (x, y) => x < 0 || y < 0 || x >= N || y >= N;
     const MGS = [];
     for (const m of def.mgL || []) { MGS.push({ x: m.x, y: m.y, a: m.a }); MGS.push({ x: N - m.x, y: m.y, a: Math.PI - m.a }); }
     const CLIMB = def.climb || STEP;   // tek seferde çıkılabilen en büyük yükseklik
     const DECOR = [];
     for (const d of def.decorL) { DECOR.push(d); DECOR.push({ x: N - d.x, y: d.y, k: d.k }); }
     const cell = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? '#' : GRID[cy][cx]; };
-    const solid = (x, y) => !!SOLID[cell(x, y)];
-    const floorAt = smooth ? hfAt : (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? 0 : FH[cy * N + cx]; };
+    const solid = DUNE ? (x, y) => outG(x, y) || !!SOLIDW[cell(x, y)] : (x, y) => !!SOLID[cell(x, y)];
+    const floorAt = smooth ? hfAt : DUNE ? hdAt : (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? 0 : FH[cy * N + cx]; };
 
     // DDA ışın: duvara çarpana kadar (yataydaki görüş/mermi yolu)
     function castRay(ox, oy, ang, maxD) {
@@ -114,6 +129,11 @@
         if (tx < ty) { d = tx; tx += ddx; mx += sx; side = 0; } else { d = ty; ty += ddy; my += sy; side = 1; }
         if (d > maxD) return { d: maxD, hit: false };
         const c = mx < 0 || my < 0 || mx >= N || my >= N ? '#' : GRID[my][mx];
+        if (DUNE && DUNE.has(c) && !outG(mx, my)) {   // kum tepesi: göz hizasını aşan noktaya çarpar
+          const d1 = Math.min(tx, ty, maxD);
+          for (let s = 0; s <= 4; s++) { const t = d + (d1 - d) * s / 4; if (hdAt(ox + dx * t, oy + dy * t) > EYE) return { d: t, hit: true, c, side, mx, my, from: '.', x: ox + dx * t, y: oy + dy * t }; }
+          continue;
+        }
         if (SOLID[c]) return { d, hit: true, c, side, mx, my, from: GRID[py] ? GRID[py][px] : '.', x: ox + dx * d, y: oy + dy * d };
       }
       return { d: maxD, hit: false };
@@ -139,11 +159,12 @@
         if (mx >= 0 && my >= 0 && mx < N && my < N) {
           const h = FH[my * N + mx];
           if (Math.min(z0 + dz * t0, z0 + dz * t1) < h - 1e-4) return false;   // zeminin içinden geçiyor
+          if (DUNE && DUNE.has(GRID[my][mx])) { const n = Math.max(1, Math.ceil((t1 - t0) / 0.12)); for (let s = 0; s <= n; s++) { const t = t0 + (t1 - t0) * s / n; if (z0 + dz * t < hdAt(x0 + dx * t, y0 + dy * t) - 1e-3) return false; } }
         }
         if (t1 >= D - 1e-6) return true;
         if (tx < ty) { tx += ddx; mx += sx; } else { ty += ddy; my += sy; }
         t0 = t1;
-        if (SOLID[mx < 0 || my < 0 || mx >= N || my >= N ? '#' : GRID[my][mx]]) return false;
+        if (DUNE ? outG(mx, my) || SOLIDW[GRID[my][mx]] : SOLID[mx < 0 || my < 0 || mx >= N || my >= N ? '#' : GRID[my][mx]]) return false;
       }
       return true;
     }
@@ -153,7 +174,8 @@
       const ze = floorAt(x0, y0) + EYE, zb = floorAt(x1, y1);
       return los3(x0, y0, ze, x1, y1, zb + 0.72) || los3(x0, y0, ze, x1, y1, zb + 0.45);
     };
-    const canEnter = (h, x, y) => !SOLID[cell(x, y)] && floorAt(x, y) - h <= CLIMB + 1e-6;
+    const canEnter = DUNE ? (h, x, y, run) => !outG(x, y) && !SOLIDW[cell(x, y)] && hdAt(x, y) - h <= SLOPE * run + 1e-6   // kum tepesinde eğim sınırı
+      : (h, x, y) => !SOLID[cell(x, y)] && floorAt(x, y) - h <= CLIMB + 1e-6;
     // Çarpışmalı hareket (yarıçap r): duvardan ve tırmanma sınırından yüksek kenardan geçilmez
     function move(p, dx, dy, r = 0.25) {
       if (smooth) {   // önündeki noktanın eğimi sınırı aşıyorsa o yöne gidilmez; yokuş aşağı serbest
@@ -162,17 +184,19 @@
         if (dy && ok(p.x, p.y + dy, 0, Math.sign(dy))) p.y += dy;
         return;
       }
-      const h = floorAt(p.x, p.y), nx = p.x + dx;
-      if (canEnter(h, nx + Math.sign(dx) * r, p.y - r) && canEnter(h, nx + Math.sign(dx) * r, p.y + r)) p.x = nx;
+      const h = floorAt(p.x, p.y), nx = p.x + dx, run = r + Math.abs(dx) + Math.abs(dy);
+      if (canEnter(h, nx + Math.sign(dx) * r, p.y - r, run) && canEnter(h, nx + Math.sign(dx) * r, p.y + r, run)) p.x = nx;
       const h2 = floorAt(p.x, p.y), ny = p.y + dy;
-      if (canEnter(h2, p.x - r, ny + Math.sign(dy) * r) && canEnter(h2, p.x + r, ny + Math.sign(dy) * r)) p.y = ny;
+      if (canEnter(h2, p.x - r, ny + Math.sign(dy) * r, run) && canEnter(h2, p.x + r, ny + Math.sign(dy) * r, run)) p.y = ny;
     }
     // botlar için: komşu kareye yürünebilir mi
     const walk = smooth
       ? (x0, y0, x1, y1) => { if (x1 < 1 || y1 < 1 || x1 >= N - 1 || y1 >= N - 1) return false; let hp = hfAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, h = hfAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
+      : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
+        for (let i = 1; i <= 4; i++) { const t = i / 4, h = hdAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
-    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
+    return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
   // ---------- Cephe: kullanıcının krokisi (78x78, iki kat). Bu satırlar test/cephe_plan2.py çıktısından üretildi ----------
@@ -513,7 +537,7 @@
   }
 
   const WORLDS = {
-    kamp: makeWorld({ id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
+    kamp: makeWorld({ dunes: kampDuneH, duneChars: '#D', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true,

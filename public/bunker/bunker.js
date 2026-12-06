@@ -852,7 +852,7 @@
   // ============ YUMUŞAK ARAZİ (Deneme Alanı): kum tepeleri sütun sütun yükseklik alanı olarak ============
   let DC = null, DCW = 0; const DCR = 8;
   function buildDuneColors() {
-    if (!WLD.smooth) { DC = null; return; }
+    if (!WLD.smooth && !WLD.dunes) { DC = null; return; }
     DCW = WLD.N * DCR; DC = new Uint32Array(DCW * DCW);
     const f = WLD.floorAt, base = hex('#d6a05c'), sl = Math.hypot(-0.5, -0.35, 0.8), S0 = -0.5 / sl, S1 = -0.35 / sl, S2 = 0.8 / sl;
     for (let j = 0; j < DCW; j++) for (let i = 0; i < DCW; i++) {
@@ -864,6 +864,7 @@
       DC[j * DCW + i] = pack(Math.min(255, base[0] * k) | 0, Math.min(255, base[1] * k) | 0, Math.min(255, base[2] * k) | 0);
     }
   }
+  buildDuneColors();   // açılıştaki dünya (Çöl Kampı) için
   const OB = 48, obD = new Float32Array(OB), occB = new Float32Array(RW * OB);   // örtme: sütun başına uzaklık kutuları
   for (let k = 0; k < OB; k++) obD[k] = 0.25 * Math.pow(1.12, k);
   const ylimB = (x, d) => { let k = 0; while (k < OB - 1 && obD[k + 1] <= d) k++; return d < obD[0] ? RH : occB[x * OB + k]; };
@@ -895,7 +896,7 @@
   // ============ KATMANLI DÜNYA (Cephe): yer üstü + yer altı ============
   // Sütun sütun, önden arkaya. Her sütunda ekranın henüz boyanmamış aralıkları tutulur (lento, çatı, tavan yüzünden
   // aralık ikiye bölünebilir). Her piksele uzaklığı yazılır; sprite'lar bu derinliğe göre kesilir.
-  const DEP = new Float32Array(RW * RH);
+  const DEP = new Float32Array(RW * RH), DUN = new Float32Array(RW * RH);
   const IA = new Int16Array(48), IB = new Int16Array(48), VA = new Int16Array(48), VB = new Int16Array(48);
   let on = 0, vn = 0;
   function clip(y0, y1) {   // [y0,y1) aralığında hâlâ açık olan parçalar VA/VB'ye yazılır ve açık listeden düşülür
@@ -1108,7 +1109,7 @@
   function render(now) {
     const inGame = !!myId && phase !== 'lobby';
     const c0 = WLD.N / 2, cam = devCam || (inGame ? camera() : { x: c0 + Math.cos(now / 9000) * 9, y: c0 + Math.sin(now / 9000) * 9, a: now / 9000 + Math.PI * 0.75, spec: null });
-    const lay = !!WLD.layered, camL = lay ? (cam.L || 0) : 0;
+    const lay = !!WLD.layered, camL = lay ? (cam.L || 0) : 0, DD = !lay && !!WLD.dunes;
     const camCell = WLD.cell(cam.x, cam.y);
     const dirX = Math.cos(cam.a), dirY = Math.sin(cam.a), plX = -dirY * PLANE, plY = dirX * PLANE;
     const bobY = cam === null ? 0 : (me.moving && !cam.spec ? Math.abs(Math.sin(me.bob)) * (me.running ? 3 : 2) : 0);
@@ -1126,6 +1127,8 @@
     else if (WLD.smooth) renderSmooth(cam, eyeZ, hor, dirX, dirY, plX, plY);
     else if (WLD.heights) renderTerrainH(cam, eyeZ, hor, dirX, dirY, plX, plY);
     else {
+    // Kum tepeli kamp: her pikselin uzaklığı da yazılır, tepeler en sonda uzaklığa göre çizilir
+    if (DD) { DEP.fill(1e9, 0, Math.max(0, Math.min(RH, hor + 1)) * RW); DUN.fill(1e9); }
     // zemin + tavan
     const rx0 = dirX - plX, ry0 = dirY - plY, rx1 = dirX + plX, ry1 = dirY + plY;
     for (let y = hor + 1; y < RH; y++) {
@@ -1140,8 +1143,9 @@
         const tx = ((fx - ix) * 32) & 31, ty = ((fy - iy) * 32) & 31;
         if (c === 'u') {
           buf[y * RW + x] = shadePx(T.floorEarth.d[ty * 32 + tx], uk, 0, true);
-          if (cy >= 0) buf[cy * RW + x] = shadePx(T.ceil.d[ty * 32 + tx], uk * 0.9, 0, true);
+          if (cy >= 0) { buf[cy * RW + x] = shadePx(T.ceil.d[ty * 32 + tx], uk * 0.9, 0, true); if (DD) DEP[cy * RW + x] = rd; }
         } else buf[y * RW + x] = shadePx((c === 'r' ? T.floorRamp : T.floorSand).d[ty * 32 + tx], 1, fog, false);
+        if (DD) DEP[y * RW + x] = rd;
       }
     }
     // duvarlar
@@ -1162,6 +1166,7 @@
           if (nT < 2 && (nT === 0 || tB[nT - 1] !== B)) { tD[nT] = side === 0 ? tdx - ddx : tdy - ddy; tS[nT] = side; tB[nT] = B; nT++; }
           continue;
         }
+        if (DD) { if (mx < 0 || my < 0 || mx >= N || my >= N) break; if (c === 'R' || c === 'M') { hit = true; break; } continue; }   // kum tepeleri duvar değil
         if (c === '#' || c === 'D' || c === 'R' || c === 'M') { hit = true; break; }
       }
       const pd = hit ? (side === 0 ? tdx - ddx : tdy - ddy) : 64;
@@ -1173,7 +1178,7 @@
         const tex = c === 'R' ? T.rock : c === 'M' ? (under ? T.earth : T.mound) : T.sand;
         const lh = RH / pd, top = hor - lh / 2, y0 = Math.max(0, top | 0), y1 = Math.min(RH, (hor + lh / 2) | 0);
         const k = (side ? 0.78 : 1) * (under ? Math.max(0.12, 0.9 - pd * 0.1) : 1), fog = under ? 0 : Math.min(0.8, Math.pow(pd / 20, 1.3));
-        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); }
+        for (let y = y0; y < y1; y++) { const ty = (((y - top) / lh) * 32) & 31; buf[y * RW + x] = shadePx(tex.d[ty * 32 + tx], k, fog, under); if (DD) DEP[y * RW + x] = pd; }
       }
       for (let n = nT - 1; n >= 0; n--) {
         const B = tB[n], d0 = tD[n], sd = tS[n];
@@ -1184,7 +1189,7 @@
         const unit = RH / d0, yb = hor + 0.5 * unit, ye = yb - EAVE * unit;
         for (let y = Math.max(0, Math.ceil(ye)), yEnd = Math.min(RH, Math.ceil(yb)); y < yEnd; y++) {
           const ty = clamp(((yb - y) / (EAVE * unit) * 32) | 0, 0, 31);
-          buf[y * RW + x] = shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false);
+          buf[y * RW + x] = shadePx(T.tentSide.d[(31 - ty) * 32 + tx], sd ? 0.72 : 0.92, fog0, false); if (DD) DEP[y * RW + x] = d0;
         }
         // dam: çadırın içinden yürüyerek önden arkaya, görünür en üst sınırı yükselterek
         let topY = ye; const stp = 0.025;
@@ -1194,11 +1199,32 @@
           const yy = hor + (0.5 - tentH(B, qx, qy)) * RH / dd;
           if (yy < topY) {
             const col = roofPx(B, qx, qy, dd);
-            for (let y = Math.max(0, Math.ceil(yy)), yEnd = Math.min(RH, Math.ceil(topY)); y < yEnd; y++) buf[y * RW + x] = col;
+            for (let y = Math.max(0, Math.ceil(yy)), yEnd = Math.min(RH, Math.ceil(topY)); y < yEnd; y++) { buf[y * RW + x] = col; if (DD) DEP[y * RW + x] = dd; }
             topY = yy;
           }
         }
         if (n === 0) { tz[x] = d0; ttop[x] = Math.max(0, Math.ceil(topY)); }
+      }
+      if (DD) {   // kum tepeleri (Deneme Alanı'ndaki gibi yumuşak): önden arkaya, önündeki her şeyin arkasında kalır
+        const f = WLD.hdAt, cut = 2.15 * RH;
+        let ylim = RH, d = 0.06;
+        while (d < 46 && ylim > 0 && ylim > hor - cut / d) {
+          const qx = cam.x + rdx * d, qy = cam.y + rdy * d, h = f(qx, qy), yy = hor + (0.5 - h) * RH / d;
+          if (yy < ylim) {
+            const ya = Math.max(0, Math.ceil(yy));
+            if (h > 0.004 && ya < ylim) {
+              let c0 = DC[clamp((qy * DCR) | 0, 0, DCW - 1) * DCW + clamp((qx * DCR) | 0, 0, DCW - 1)];
+              if (h < 0.25) {   // eteğinde zeminin kum dokusuna karışır
+                const fs = T.floorSand.d[(((qy - Math.floor(qy)) * 32) & 31) * 32 + (((qx - Math.floor(qx)) * 32) & 31)], t = h / 0.25;
+                c0 = pack((fs & 255) + ((c0 & 255) - (fs & 255)) * t | 0, ((fs >> 8) & 255) + (((c0 >> 8) & 255) - ((fs >> 8) & 255)) * t | 0, ((fs >> 16) & 255) + (((c0 >> 16) & 255) - ((fs >> 16) & 255)) * t | 0);
+              }
+              const col = shadePx(c0, 1, Math.min(0.8, Math.pow(d / 20, 1.3)), false);
+              for (let y = ya; y < ylim; y++) { const o = y * RW + x; if (d < DEP[o]) { buf[o] = col; DEP[o] = d; DUN[o] = d; } }
+            }
+            ylim = ya;
+          }
+          d += 0.015 + d * 0.012;
+        }
       }
     }
     }
@@ -1250,6 +1276,7 @@
         seen = true;
         let tx = (((x - (scx - sw / 2)) / sw) * s.t.w) | 0; if (s.flip) tx = s.t.w - 1 - tx;
         for (let y = y0; y < yLim; y++) {
+          if (DD && DUN[y * RW + x] <= s.ty) continue;   // kum tepesinin arkasında
           const ty = (((y - top) / sh) * s.t.h) | 0, c = s.t.d[ty * s.t.w + tx];
           if ((c >>> 24) > 128) buf[y * RW + x] = shadePx(c, k, fog, under && !s.glow);
         }
