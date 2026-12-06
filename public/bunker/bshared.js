@@ -74,7 +74,7 @@
   function kampParts(x, y) {
     const xm = x < 16 ? x : 32 - x;
     let dune = 2.6 * sm(Math.max(1.7 - xm, 1.7 - y, y - 30.3) / 1.2);                                         // sınır kum tepesi
-    for (const [cx, cy] of [[10, 3], [10, 28]]) dune = Math.max(dune, 1.5 * sm((1.75 - Math.hypot(xm - cx, (y - cy) * 0.9)) / 1.2));
+    for (const [cx, cy] of [[10, 3], [10, 28]]) dune = Math.max(dune, 1.125 * sm((1.85 - Math.hypot(xm - cx, (y - cy) * 0.9)) / 1.75));   // iç kum tepeleri: yayvan, üstüne çıkılır (en dik eğim ~0,96)
     let rock = 0;
     for (const [cx, cy, R, H] of KAMP_ROCKS) { const q = 1 - ((xm - cx) ** 2 + ((y - cy) * 0.85) ** 2) / (R * R); if (q > 0) rock = Math.max(rock, H * sm(q / 0.3)); }   // dik yamaçlı, üstü düzce kaya
     if (rock > 0.2) rock += 0.05 * Math.sin(xm * 6.1 + y * 2.3) * Math.sin(y * 5.7 - xm * 1.9);           // pürüz
@@ -89,9 +89,9 @@
   }
   const kampDuneH = (x, y) => { const p = kampParts(x, y); return Math.max(p.dune, p.rock, p.berm); };
   const kampRock = (x, y) => kampParts(x, y).rock;
-  // Doğu girişi (sol yarıda): iki yanda çuval duvar, önünde alçak mitralyöz siperi (nişancı üstünden ateş eder). Kutular: [x0, y0, x1, y1, boy]
-  const KAMP_BAGS_L = [[11.0, 12.25, 11.95, 13.0, 0.5], [11.0, 14.0, 11.95, 14.75, 0.5],
-    [12.9, 12.85, 13.3, 14.15, 0.36], [12.75, 12.45, 13.15, 12.85, 0.36], [12.75, 14.15, 13.15, 14.55, 0.36]];
+  // Doğu girişi (sol yarıda): U biçimli çuval siperi — iki yanda çuval duvar, önünde alçak mitralyöz siperi (nişancı üstünden ateş eder).
+  // Çuvalların üstüne çıkılır (basamak). Kutular: [x0, y0, x1, y1, boy]
+  const KAMP_BAGS_L = [[11.0, 12.3, 12.9, 13.0, 0.5], [11.0, 14.0, 12.9, 14.7, 0.5], [12.9, 12.3, 13.4, 14.7, 0.36]];
   function kampBags(xm, y) { let h = 0; for (const [a, b, c, d, hh] of KAMP_BAGS_L) if (xm >= a && xm <= c && y >= b && y <= d) h = Math.max(h, hh); return h; }
   // giriş kesiminin iki yanındaki kum yığını tahta perdeyle tutulur (sadece görüntü: malzeme)
   const kampTimber = (x, y) => {   // 2: güney girişinin perdesi (yüzü x sabit), 3: doğu girişinin (yüzü y sabit)
@@ -138,9 +138,13 @@
     const DUNE = def.dunes ? new Set(def.duneChars) : null, DR = 8, DW = N * DR + 1, HD = DUNE ? new Float32Array(DW * DW) : null;
     const RK = DUNE ? new Float32Array(DW * DW) : null, HC = DUNE ? new Float32Array(DW * DW) : null, TB = DUNE ? new Uint8Array(DW * DW) : null;   // kaya yüksekliği, sığınak örtüsü, tahta perde (sadece görüntü)
     if (DUNE) for (let j = 0; j < DW; j++) for (let i = 0; i < DW; i++) { const o = j * DW + i; HD[o] = def.dunes(i / DR, j / DR); RK[o] = def.rock ? def.rock(i / DR, j / DR) : 0; HC[o] = def.cap ? def.cap(i / DR, j / DR) : 0; TB[o] = def.timber ? def.timber(i / DR, j / DR) : 0; }
+    const CMX = DUNE ? new Float32Array(N * N) : null;   // kare başına en yüksek arazi (görüş/mermi için: sadece yükseltili kareler örneklenir)
+    if (DUNE) for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) { let m = 0; for (let j = cy * DR; j <= cy * DR + DR; j++) for (let i = cx * DR; i <= cx * DR + DR; i++) m = Math.max(m, HD[j * DW + i]); CMX[cy * N + cx] = m; }
     const BAGS = [];   // çuval kutuları (aynalı): ayrı çizilir, keskin köşeli
     for (const [a, b, c, d, h] of def.bagsL || []) { BAGS.push({ x0: a, y0: b, x1: c, y1: d, h }); BAGS.push({ x0: N - c, y0: b, x1: N - a, y1: d, h }); }
     const inBag = (x, y) => { for (const q of BAGS) if (x > q.x0 - 0.14 && x < q.x1 + 0.14 && y > q.y0 - 0.14 && y < q.y1 + 0.14) return true; return false; };
+    const bagTop = (x, y) => { let h = 0; for (const q of BAGS) if (x > q.x0 - 0.13 && x < q.x1 + 0.13 && y > q.y0 - 0.13 && y < q.y1 + 0.13) h = Math.max(h, q.h); return h; };   // çuval basamağı (kenar rampası dahil)
+    const BAGCLIMB = 0.55;   // çuvalın üstüne tek adımda çıkılır
     const DOORS = [];
     for (const d of def.doorsL || []) { DOORS.push({ x0: d.x, y0: d.y, x1: d.x + 1, y1: d.y + 1, ax: d.ax }); DOORS.push({ x0: N - d.x - 1, y0: d.y, x1: N - d.x, y1: d.y + 1, ax: d.ax }); }
     const hdAt = (x, y) => {
@@ -165,7 +169,7 @@
     const floorAt = smooth ? hfAt : DUNE ? hdAt : (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? 0 : FH[cy * N + cx]; };
 
     // DDA ışın: duvara çarpana kadar (yataydaki görüş/mermi yolu)
-    function castRay(ox, oy, ang, maxD) {
+    function castRay(ox, oy, ang, maxD, _L, z0 = EYE) {   // z0: atanın göz yüksekliği (kum tepesinde yükselir)
       const dx = Math.cos(ang), dy = Math.sin(ang);
       let mx = Math.floor(ox), my = Math.floor(oy);
       const ddx = Math.abs(1 / (dx || 1e-9)), ddy = Math.abs(1 / (dy || 1e-9));
@@ -178,9 +182,8 @@
         if (tx < ty) { d = tx; tx += ddx; mx += sx; side = 0; } else { d = ty; ty += ddy; my += sy; side = 1; }
         if (d > maxD) return { d: maxD, hit: false };
         const c = mx < 0 || my < 0 || mx >= N || my >= N ? '#' : GRID[my][mx];
-        if (DUNE && DUNE.has(c) && !outG(mx, my)) {   // kum tepesi: göz hizasını aşan noktaya çarpar
-          const d1 = Math.min(tx, ty, maxD);
-          for (let s = 0; s <= 4; s++) { const t = d + (d1 - d) * s / 4; if (hdAt(ox + dx * t, oy + dy * t) > EYE) return { d: t, hit: true, c, side, mx, my, from: '.', x: ox + dx * t, y: oy + dy * t }; }
+        if (DUNE && !outG(mx, my) && !SOLIDW[c]) {   // kum tepesi/kaya: göz hizasını aşan noktaya çarpar
+          if (CMX[my * N + mx] > z0) { const d1 = Math.min(tx, ty, maxD); for (let s = 0; s <= 4; s++) { const t = d + (d1 - d) * s / 4; if (hdAt(ox + dx * t, oy + dy * t) > z0) return { d: t, hit: true, c, side, mx, my, from: '.', x: ox + dx * t, y: oy + dy * t }; } }
           continue;
         }
         if (SOLID[c]) return { d, hit: true, c, side, mx, my, from: GRID[py] ? GRID[py][px] : '.', x: ox + dx * d, y: oy + dy * d };
@@ -208,7 +211,7 @@
         if (mx >= 0 && my >= 0 && mx < N && my < N) {
           const h = FH[my * N + mx];
           if (Math.min(z0 + dz * t0, z0 + dz * t1) < h - 1e-4) return false;   // zeminin içinden geçiyor
-          if (DUNE && DUNE.has(GRID[my][mx])) { const n = Math.max(1, Math.ceil((t1 - t0) / 0.12)); for (let s = 0; s <= n; s++) { const t = t0 + (t1 - t0) * s / n; if (z0 + dz * t < hdAt(x0 + dx * t, y0 + dy * t) - 1e-3) return false; } }
+          if (DUNE && CMX[my * N + mx] > Math.min(z0 + dz * t0, z0 + dz * t1) - 1e-3) { const n = Math.max(1, Math.ceil((t1 - t0) / 0.06)); for (let s = 0; s <= n; s++) { const t = t0 + (t1 - t0) * s / n; if (z0 + dz * t < hdAt(x0 + dx * t, y0 + dy * t) - 1e-3) return false; } }   // kum tepesi, kaya, çuval
         }
         if (t1 >= D - 1e-6) return true;
         if (tx < ty) { tx += ddx; mx += sx; } else { ty += ddy; my += sy; }
@@ -223,7 +226,7 @@
       const ze = floorAt(x0, y0) + EYE, zb = floorAt(x1, y1);
       return los3(x0, y0, ze, x1, y1, zb + 0.72) || los3(x0, y0, ze, x1, y1, zb + 0.45);
     };
-    const canEnter = DUNE ? (h, x, y, run) => !outG(x, y) && !SOLIDW[cell(x, y)] && hdAt(x, y) - h <= SLOPE * run + 1e-6   // kum tepesinde eğim sınırı
+    const canEnter = DUNE ? (h, x, y, run) => { if (outG(x, y) || SOLIDW[cell(x, y)]) return false; const dh = hdAt(x, y) - h; if (dh <= SLOPE * run + 1e-6) return true; const b = bagTop(x, y); return b > 0 && dh <= BAGCLIMB && b - h <= BAGCLIMB; }   // kum tepesinde eğim sınırı; çuvala basamak
       : (h, x, y) => !SOLID[cell(x, y)] && floorAt(x, y) - h <= CLIMB + 1e-6;
     // Çarpışmalı hareket (yarıçap r): duvardan ve tırmanma sınırından yüksek kenardan geçilmez
     function move(p, dx, dy, r = 0.25) {
@@ -233,17 +236,19 @@
         if (dy && ok(p.x, p.y + dy, 0, Math.sign(dy))) p.y += dy;
         return;
       }
-      const h = floorAt(p.x, p.y), nx = p.x + dx, run = r + Math.abs(dx) + Math.abs(dy);
-      if (canEnter(h, nx + Math.sign(dx) * r, p.y - r, run) && canEnter(h, nx + Math.sign(dx) * r, p.y + r, run)) p.x = nx;
-      const h2 = floorAt(p.x, p.y), ny = p.y + dy;
-      if (canEnter(h2, p.x - r, ny + Math.sign(dy) * r, run) && canEnter(h2, p.x + r, ny + Math.sign(dy) * r, run)) p.y = ny;
+      const h = floorAt(p.x, p.y), nx = p.x + dx, ex = nx + Math.sign(dx) * r;
+      const runX = DUNE ? Math.hypot(ex - p.x, r) : 0;   // eğim, merkezden yoklanan köşeye uzaklığa göre
+      if (canEnter(h, ex, p.y - r, runX) && canEnter(h, ex, p.y + r, runX)) p.x = nx;
+      const h2 = floorAt(p.x, p.y), ny = p.y + dy, ey = ny + Math.sign(dy) * r;
+      const runY = DUNE ? Math.hypot(ey - p.y, r) : 0;
+      if (canEnter(h2, p.x - r, ey, runY) && canEnter(h2, p.x + r, ey, runY)) p.y = ny;
     }
     // botlar için: komşu kareye yürünebilir mi
     const walk = smooth
       ? (x0, y0, x1, y1) => { if (x1 < 1 || y1 < 1 || x1 >= N - 1 || y1 >= N - 1) return false; let hp = hfAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, h = hfAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
-        for (let i = 1; i <= 4; i++) { const t = i / 4, h = hdAt(x0 + 0.5 + (x1 - x0) * t, y0 + 0.5 + (y1 - y0) * t); if (h - hp > SLOPE * 0.25 + 1e-6) return false; hp = h; } return true; }
+        for (let i = 1; i <= 4; i++) { const t = i / 4, qx = x0 + 0.5 + (x1 - x0) * t, qy = y0 + 0.5 + (y1 - y0) * t, h = hdAt(qx, qy); if (h - hp > SLOPE * 0.25 + 1e-6 && !(bagTop(qx, qy) > 0 && h - hp <= BAGCLIMB)) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
     return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, DOORS, BAGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }

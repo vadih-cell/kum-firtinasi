@@ -142,7 +142,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       return;
     }
     a += (Math.random() - 0.5) * W.spread * 2;
-    const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, W.range, L);
+    const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, W.range, L, wd.floorAt(x, y, L) + B.EYE);   // kum tepesi/çuval üstünden atış
     let best = null, bd = wall.d;
     const dx = Math.cos(a), dy = Math.sin(a);
     for (const v of list(room)) {
