@@ -82,7 +82,6 @@
     const inn = out > 0 ? 0 : Math.min(xm - x0, x1 - xm, y - y0, y1 - y);                                     // çerçevenin içinde kenara uzaklık
     let berm = out > 0 ? 0.4 * (1 - sm(out / 0.35)) : inn < 0.5 ? 0.4 : 0;                                    // duvara yaslanan kum (duvarın dış yarısına kadar)
     const nS = y > 19.5 && Math.abs(xm - 7.5) < 1.35, nE = xm > 10.5 && Math.abs(y - 13.5) < 1.35;
-    if (nS && out > 0) berm = Math.max(berm, 0.45 * (1 - sm((out - 0.65) / 0.3)));                         // güney girişinin iki yanı: üstü düz kum seti
     if ((nS && Math.abs(xm - 7.5) < 0.505) || (nE && Math.abs(y - 13.5) < 0.505)) berm = 0;                  // giriş kesimi, kapı genişliğinde
     berm = Math.max(berm, kampBags(xm, y));                                                                   // doğu girişi: çuval duvarlar ve mitralyöz siperi
     return { dune, rock, berm };
