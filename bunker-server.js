@@ -1,4 +1,4 @@
-// Bedouin Bunker sunucusu: /bunker kanalı, 5'e 5 takımlar, turlar, botlar
+// Bedouin Bunker sunucusu: /bunker kanalı, 10'a 10 takımlar, turlar, botlar
 const B = require('./public/bunker/bshared.js');
 const crypto = require('crypto');
 const GRACE = 90000;   // bağlantısı kopan oyuncunun yeri bu kadar tutulur (uygulama değiştirip dönünce kaldığı yerden devam)
@@ -7,7 +7,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   const nsp = io.of('/bunker');
   const rooms = new Map();
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const BOT_NAMES = { A: ['Hamid', 'Salih', 'Faris', 'Mansur', 'Raşid'], B: ['Halil', 'Hasan', 'Rıza', 'Kemal', 'Necip'] };
+  const BOT_NAMES = { A: ['Hamid', 'Salih', 'Faris', 'Mansur', 'Raşid', 'Abdullah', 'Nasır', 'Yusuf', 'Halid', 'Zeyd'], B: ['Halil', 'Hasan', 'Rıza', 'Kemal', 'Necip', 'Osman', 'Tevfik', 'Nuri', 'Şükrü', 'Ziya'] };
   const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const cleanNick = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi';
   const rnd = (a, b) => a + Math.random() * (b - a);

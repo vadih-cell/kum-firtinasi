@@ -402,8 +402,8 @@
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
       $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo);
       if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
-        for (let i = 0; i < 3; i++) socket.emit('addBot', { team: 'A' });
-        for (let i = 0; i < 4; i++) socket.emit('addBot', { team: 'B' }); }
+        for (let i = 0; i < BB.TEAM_MAX - 1; i++) socket.emit('addBot', { team: 'A' });   // 10'a 10: sen + 9 bot, karşıda 10 bot
+        for (let i = 0; i < BB.TEAM_MAX; i++) socket.emit('addBot', { team: 'B' }); }
     };
     if (solo) socket.emit('create', { nick }, done); else socket.emit('join', { code: 'ONLINE', nick }, done);
   }
@@ -470,9 +470,10 @@
       for (const p of ps) {
         const row = document.createElement('div'); row.className = 'pl';
         const s = document.createElement('span');
-        s.textContent = (p.bot ? '🤖 ' : p.away ? '⏳ ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '') + ' · ' + WEAPONS[p.w].name;
+        s.textContent = (p.bot ? '🤖 ' : p.away ? '⏳ ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '');
         if (p.id === myId) s.style.color = '#f3c76b';
-        row.append(s);
+        const w = document.createElement('small'); w.textContent = WEAPONS[p.w].name;
+        row.append(s, w);
         if (p.bot && admin) { const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = () => socket.emit('removeBot', { id: p.id }); row.append(x); }
         box.append(row);
       }

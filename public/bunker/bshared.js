@@ -121,6 +121,7 @@
   const N = 32;
   const SOLID = { '#': 1, D: 1, R: 1, T: 1, M: 1 };
   const STEP = 0.5, EYE = 0.5;
+  const TEAM_SIZE = 10;   // takım başına en çok oyuncu (10'a 10)
   function makeWorld(def) {
     const MAP = def.left.map((r) => r + [...r].reverse().join('').replace(/a/g, 'b'));
     const SPAWNS = { A: [], B: [] };
@@ -269,6 +270,17 @@
       : DUNE ? (x0, y0, x1, y1) => { if (outG(x1, y1) || SOLIDW[GRID[y1][x1]]) return false; let hp = hdAt(x0 + 0.5, y0 + 0.5);
         for (let i = 1; i <= 4; i++) { const t = i / 4, qx = x0 + 0.5 + (x1 - x0) * t, qy = y0 + 0.5 + (y1 - y0) * t, h = hdAt(qx, qy); if (h - hp > SLOPE * 0.25 + 1e-6 && !(bagTop(qx, qy) > 0 && h - hp <= BAGCLIMB)) return false; hp = h; } return true; }
       : (x0, y0, x1, y1) => x1 >= 0 && y1 >= 0 && x1 < N && y1 < N && !SOLID[GRID[y1][x1]] && FH[y1 * N + x1] - FH[y0 * N + x0] <= CLIMB + 1e-6;
+    // 10'a 10: haritada işaretli doğuş noktası azsa, mevcutların çevresinde boş ve düz yerler eklenir (sol takım; sağ takım aynası)
+    for (let ring = 1; SPAWNS.A.length < TEAM_SIZE && ring <= 3; ring++) {
+      const base = SPAWNS.A.slice(0, SPAWNS.B.length);
+      for (let k = 0; k < 8 && SPAWNS.A.length < TEAM_SIZE; k++) for (const b of base) {
+        if (SPAWNS.A.length >= TEAM_SIZE) break;
+        const ang = k * Math.PI / 4 + (ring - 1) * 0.39, x = b.x + Math.cos(ang) * 0.75 * ring, y = b.y + Math.sin(ang) * 0.75 * ring;
+        const free = (px, py) => !solid(px, py) && !solid(px - 0.3, py) && !solid(px + 0.3, py) && !solid(px, py - 0.3) && !solid(px, py + 0.3) && floorAt(px, py) < 0.05 && !inBag(px, py);
+        if (!free(x, y) || !free(N - x, y) || SPAWNS.A.some((s) => Math.hypot(s.x - x, s.y - y) < 0.7)) continue;
+        SPAWNS.A.push({ x, y }); SPAWNS.B.push({ x: N - x, y });
+      }
+    }
     return { id: def.id, name: def.name, N, MAP, GRID, FH, heights, smooth, HF, HR, HW, SLOPE, MGS, dunes: !!DUNE, duneChars: def.duneChars || '', hdAt, mdAt, hcAt, RMX, CF, HD, RK, HC, DW, DR, DOORS, BAGS, RINGS, inBag, liveBots: !!def.liveBots, SPAWNS, DECOR, cell, solid, floorAt, castRay, los, los3, sees, move, walk };
   }
 
@@ -647,7 +659,7 @@
     kuscubasi: { name: 'Kuşçubaşı', team: 'B', unique: true },
     bedevi: { name: 'Bedevi' },
   };
-  const TEAM_MAX = 5, WIN_ROUNDS = 4, ROUND_TIME = 150000, MAX_HP = 100;
+  const TEAM_MAX = TEAM_SIZE, WIN_ROUNDS = 4, ROUND_TIME = 150000, MAX_HP = 100;
   const SPEED = { walk: 2.3, run: 3.9 };
 
   const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, WEAPONS, TEAMS, CHARS, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
