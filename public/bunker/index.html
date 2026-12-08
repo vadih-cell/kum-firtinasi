@@ -54,6 +54,19 @@
   .pl .x { margin-left: auto; background: none; border: none; box-shadow: none; color: #ff8a7a; padding: 0 4px; font-size: 16px; }
   .stepbox { display: flex; flex-direction: column; gap: 10px; }
   .lbl { font-size: 14px; color: #d9b98a; margin: 2px 0 -4px; }
+  #statsScr { z-index: 30; background: rgba(26,18,12,.82); }
+  .stme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .stme div { background: rgba(255,255,255,.07); border: 3px solid #6b4a2b; padding: 8px 4px; text-align: center; }
+  .stme b { display: block; font-size: 24px; color: #f3c76b; white-space: nowrap; }
+  .stme small { font-size: 13px; color: #c9a98a; }
+  .stlist { display: flex; flex-direction: column; gap: 3px; max-height: 46vh; overflow-y: auto; }
+  .strow { display: grid; grid-template-columns: 26px minmax(0, 1fr) 76px 44px 44px; gap: 6px; align-items: center; font-size: 15px; background: rgba(255,255,255,.06); padding: 4px 6px; }
+  .strow.head { background: none; font-size: 12px; color: #c9a98a; }
+  .strow.mine { outline: 2px solid #f3c76b; color: #f3c76b; }
+  .strow span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .strow span:nth-child(n+3) { text-align: right; white-space: nowrap; }
+  #bossBtn { position: fixed; right: 10px; top: 10px; z-index: 40; width: 44px; height: 40px; padding: 0; font-size: 20px; opacity: .55; }
+  #bossBtn.sel { opacity: 1; }
   .code { font-size: 26px; text-align: center; letter-spacing: 6px; color: #f3c76b; }
   .muted { color: #c9a98a; text-align: center; font-size: 14px; margin: 0; }
   .err { color: #ff8a7a; text-align: center; min-height: 1em; }
@@ -92,6 +105,7 @@
       <button id="btnOnline">🌐 Online Odaya Katıl</button>
       <button id="btnSolo" class="alt">🤖 Botlarla Oyna</button>
       <div class="row" id="worldPick"><button class="alt" data-w="kamp">🏜️ Çöl Kampı</button><button class="alt" data-w="demo">🧪 Deneme</button><button class="alt" data-w="cephe">⚔️ Cephe</button></div>
+      <button id="btnStats" class="alt">📊 İstatistikler</button>
       <button id="btnBack" class="alt">← İsmi değiştir</button>
     </div>
     <div id="err" class="err"></div>
@@ -119,13 +133,15 @@
       </div>
     </div>
     <div id="botCtl" hidden>
-      <div class="lbl">🛡️ Admin · botlar</div>
+      <div class="lbl" id="botLbl">🤖 Botlar</div>
       <div class="row"><button id="botA" class="alt">+ Bot Bedouins</button><button id="botB" class="alt">+ Bot Zabitans</button><button id="botLv" class="alt">Bot: Normal</button><button id="worldBtn" class="alt">Dünya: Çöl Kampı</button></div>
     </div>
     <p id="worldName" class="muted" style="margin:4px 0"></p>
     <button id="btnShare" class="wa">WhatsApp'tan Davet Et</button>
     <button id="btnCopy" class="alt">Linki Kopyala</button>
     <button id="btnStart">Başlat</button>
+    <button id="btnStats2" class="alt">📊 İstatistikler</button>
+    <button id="btnAdminApp" class="alt" hidden>🛡️ Admin paneli (herkesin ayrıntısı)</button>
     <p id="waitMsg" class="muted"></p>
     <div class="help">
       <b>Telefon:</b> sol tarafta hayalet joystick (sonuna kadar it = koş) · ekranın her yerinde parmağını kaydır = dön · sağ yarıya dokun = ateş<br>
@@ -138,6 +154,17 @@
 <div id="touch" hidden></div>
 <button id="btnMG" hidden></button>
 <div id="hud" hidden><button id="btnBot" hidden>+ Bot</button><button id="btnHome" hidden>🏠 Lobi</button><button id="btnExit">🚪 Çık</button><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
+<div id="statsScr" class="screen" hidden>
+  <div class="panel">
+    <div class="code" style="font-size:26px">İSTATİSTİKLER</div>
+    <div id="stMe" class="stme"></div>
+    <div class="lbl">Tüm oyuncular</div>
+    <div id="stList" class="stlist"></div>
+    <p id="stNote" class="muted"></p>
+    <button id="btnStatsClose">Kapat</button>
+  </div>
+</div>
+<button id="bossBtn" class="alt" hidden title="Admin özellikleri">🛡️</button>
 <div id="endPanel" hidden><button id="btnRematch">Rövanş</button><button id="btnLobby" class="alt">Lobiye Dön</button><p id="endMsg" class="muted"></p></div>
 <div id="rotate"><div class="ph"></div>Telefonu yan çevir</div>
 

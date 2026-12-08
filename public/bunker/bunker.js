@@ -386,17 +386,22 @@
   // Bu telefonun kimliği: ismi bu telefona bağlar (başka telefon aynı ismi alamaz). İsim bir kez yazılır, sonra hep onunla girilir.
   let DEVID = store.get('bb_dev');
   if (!DEVID || !/^[a-z0-9]{8,32}$/.test(DEVID)) { DEVID = Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''); store.set('bb_dev', DEVID); }
-  let typedNick = '';
   const step = (n) => {
     $('step1').hidden = n !== 1; $('step2').hidden = n !== 2; $('err').textContent = '';
-    const nm = store.get('kf_shown') || typedNick; $('who').textContent = nm ? '👤 ' + nm : '';   // sunucunun onayladığı isim; kayıtlı ham yazı (yönetici şifresi olabilir) gösterilmez
+    const nm = store.get('kf_shown'); $('who').textContent = nm ? '👤 ' + nm : '';   // sunucunun onayladığı isim; yazılan ham metin (yönetici şifresi olabilir) asla gösterilmez
   };
   function next() {
     audio();
     const nick = $('nick').value.trim();
     if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; $('nick').focus(); return; }
-    if (nick !== store.get('kf_nick')) store.del('kf_shown');
-    typedNick = nick.slice(0, 12); store.set('kf_nick', nick); $('nick').blur(); step(2);
+    if (nick !== store.get('kf_nick')) { store.del('kf_shown'); store.del('kf_boss'); }
+    store.set('kf_nick', nick); $('nick').blur(); step(2);
+    socket.emit('nickCheck', { nick, dev: DEVID }, (r) => {   // isim hemen sunucuda denetlenir: başka telefonunsa hemen söylenir
+      if (store.get('kf_nick') !== nick) return;
+      if (!r || r.err) { step(1); $('err').textContent = (r && r.err) || ''; return; }
+      store.set('kf_shown', r.nick); if (r.boss) store.set('kf_boss', '1'); else store.del('kf_boss');
+      if (!$('step2').hidden) step(2); paintBoss();
+    });
   }
   let soloWorld = ['demo', 'cephe'].includes(store.get('kf_world')) ? store.get('kf_world') : 'kamp';
   const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
@@ -408,7 +413,7 @@
     $('err').textContent = 'Bağlanıyor…';
     const done = (r) => {
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
-      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo); if (r.nick) store.set('kf_shown', r.nick);
+      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo); if (r.nick) store.set('kf_shown', r.nick); if (r.boss) store.set('kf_boss', '1'); else store.del('kf_boss'); paintBoss();
       if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
         for (let i = 0; i < BB.TEAM_MAX - 1; i++) socket.emit('addBot', { team: 'A' });   // 10'a 10: sen + 9 bot, karşıda 10 bot
         for (let i = 0; i < BB.TEAM_MAX; i++) socket.emit('addBot', { team: 'B' }); }
@@ -468,11 +473,37 @@
     try { const pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen && el.webkitRequestFullscreen(); if (pr && pr.then) pr.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {}); } catch (e) {}
   }
 
+  // Yönetici (Keserci) ekranı herkesinki gibi: fazladan özellikler sadece yandaki 🛡️ düğmesi açıkken (bu telefonda hatırlanır)
+  let bossUI = store.get('kf_bossUI') === '1';
+  const isBoss = () => store.get('kf_boss') === '1';
+  const ctlOn = () => !!(lobby && lobby.adminId === myId && (!lobby.online || (isBoss() && bossUI)));   // botlu odada oda sahibi hep yönetir
+  function paintBoss() {
+    const inGame = !!myId && phase !== 'lobby';
+    $('bossBtn').hidden = !isBoss() || inGame; $('bossBtn').classList.toggle('sel', bossUI);
+    $('btnAdminApp').hidden = !(isBoss() && bossUI);
+  }
+  $('bossBtn').onclick = () => { bossUI = !bossUI; store.set('kf_bossUI', bossUI ? '1' : '0'); paintBoss(); renderLobby(); updateScreens(); };
+  $('btnAdminApp').onclick = () => { store.set('bba_pass', store.get('kf_nick') || ''); window.open('/admin/', '_blank'); };
+  // Herkes için istatistikler: süre, öldürme, ölüm (kendin + tüm oyuncular)
+  const durTxt = (ms) => { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return h ? h + ' sa ' + (m % 60) + ' dk' : m + ' dk'; };
+  async function openStats() {
+    $('statsScr').hidden = false; $('stNote').textContent = 'Yükleniyor…'; $('stMe').textContent = ''; $('stList').textContent = '';
+    try {
+      const r = await fetch('/api/bunker/stats/public?dev=' + encodeURIComponent(DEVID), { cache: 'no-store' }), d = await r.json();
+      const me = d.me || { ms: 0, kills: 0, deaths: 0 };
+      for (const [v, k] of [[durTxt(me.ms), '⏱ oynama'], [me.kills, '⚔ öldürme'], [me.deaths, '☠ ölüm']]) { const c = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small'); b.textContent = v; s.textContent = k; c.append(b, s); $('stMe').append(c); }
+      const row = (cells, cls) => { const r0 = document.createElement('div'); r0.className = 'strow' + (cls ? ' ' + cls : ''); for (const t of cells) { const sp = document.createElement('span'); sp.textContent = t; r0.append(sp); } $('stList').append(r0); };
+      row(['', 'İsim', 'Süre', '⚔', '☠'], 'head');
+      d.players.forEach((p, i) => row([i + 1, p.nick, durTxt(p.ms), p.kills, p.deaths], p.mine ? 'mine' : ''));
+      $('stNote').textContent = (d.players.length ? 'Maçta geçen süre sayılır; botlarla oynanan maçlar da dahil.' : 'Henüz kimse maç oynamadı.') + (d.persistent ? '' : ' (Sunucu yeniden başlayınca sıfırlanır.)');
+    } catch (e) { $('stNote').textContent = 'Bağlanamadı, tekrar dene.'; }
+  }
+  $('btnStats').onclick = openStats; $('btnStats2').onclick = openStats; $('btnStatsClose').onclick = () => { $('statsScr').hidden = true; };
   function renderLobby() {
     if (!lobby) return;
     $('code').textContent = lobby.online ? 'ONLINE ODA' : 'BOTLU ODA';
     const mine = lobby.players.find((p) => p.id === myId) || {};
-    const admin = lobby.adminId === myId;
+    const admin = ctlOn();
     for (const t of ['A', 'B']) {
       const box = $('list' + t); box.textContent = '';
       const ps = lobby.players.filter((p) => p.team === t);
@@ -506,10 +537,10 @@
     // önizleme
     const pv = $('preview').getContext('2d'); pv.clearRect(0, 0, 24, 40);
     if (mine.id) pv.drawImage(doll(lookOf(mine), mine.w, 'front', 'idle').c, 0, 0);
-    $('botCtl').hidden = !admin;
+    $('botCtl').hidden = !admin; $('botLbl').textContent = lobby.online ? '🛡️ Admin · botlar' : '🤖 Botlar';
     $('botLv').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
     $('worldBtn').textContent = 'Dünya: ' + WLD.name; $('worldName').textContent = '🗺️ ' + WLD.name;
-    const host = lobby.adminId === myId, ready = lobby.players.length >= 2;
+    const host = admin, ready = lobby.players.length >= 2;
     $('btnStart').hidden = !host; $('btnStart').disabled = !ready;
     $('btnStart').textContent = ready ? 'Başlat (' + lobby.players.length + ' kişi)' : 'En az 2 kişi lazım';
     const secs = lobby.autoLeft != null ? Math.max(1, Math.ceil(lobby.autoLeft / 1000)) : null;
@@ -522,7 +553,7 @@
     $('menu').hidden = joined; $('lobby').hidden = !(joined && phase === 'lobby');
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch); $('hud').hidden = !inGame;
-    const host = lobby && lobby.adminId === myId;
+    const host = ctlOn(); paintBoss();
     $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
     const back = lobby && lobby.backLeft != null ? Math.max(1, Math.ceil(lobby.backLeft / 1000)) : null;
     $('endMsg').textContent = host ? '' : lobby && lobby.online ? (back ? back + ' sn sonra lobiye dönülüyor, yeni maç başlayacak…' : 'Yeni maç birazdan…') : '';
@@ -753,7 +784,7 @@
     const mgTxt = me.mount != null ? '✋ Bırak' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
     if ($('btnMG').textContent !== mgTxt) $('btnMG').textContent = mgTxt;
     $('btnMG').hidden = !mgTxt;
-    $('btnBot').hidden = !(WLD.liveBots && lobby && lobby.adminId === myId && (phase === 'playing' || phase === 'countdown'));
+    $('btnBot').hidden = !(WLD.liveBots && ctlOn() && (phase === 'playing' || phase === 'countdown'));
   }
   let nearMG = -1;
   function toggleMG() {

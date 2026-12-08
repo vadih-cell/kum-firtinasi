@@ -422,7 +422,23 @@ function swordHit(room, p) {
 }
 const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
-require('./bunker-server.js')(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED }); // Bedouin Bunker (/bunker)
+const stats = require('./stats.js')();   // oyuncu istatistikleri (admin uygulaması)
+const bunkerApi = require('./bunker-server.js')(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats }); // Bedouin Bunker (/bunker)
+
+// Admin uygulaması (/admin): kim ne kadar oynadı, öldürme/ölüm. Sadece yönetici şifresiyle; yanlış denemeler yavaşlatılır.
+const tries = new Map();
+app.get('/api/bunker/stats/public', async (req, res) => {   // lobideki "İstatistikler": herkes görür
+  await stats.ready;
+  res.set('Cache-Control', 'no-store').json(stats.publicView(String(req.query.dev || '')));
+});
+app.post('/api/bunker/stats', express.json({ limit: '2kb' }), async (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), t = tries.get(ip) || { n: 0, at: 0 };
+  if (t.n >= 6 && Date.now() - t.at < 10 * 60000) return res.status(429).json({ err: 'Çok fazla yanlış deneme. 10 dakika sonra tekrar dene.' });
+  if (!isAdminNick(req.body && req.body.pass)) { tries.set(ip, { n: (Date.now() - t.at < 10 * 60000 ? t.n : 0) + 1, at: Date.now() }); return res.status(403).json({ err: 'Şifre yanlış.' }); }
+  tries.delete(ip);
+  await stats.ready;
+  res.set('Cache-Control', 'no-store').json(bunkerApi.statsView());
+});
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Bedouin Storm çalışıyor: http://localhost:' + PORT));

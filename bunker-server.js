@@ -3,7 +3,7 @@ const B = require('./public/bunker/bshared.js');
 const crypto = require('crypto');
 const GRACE = 90000;   // bağlantısı kopan oyuncunun yeri bu kadar tutulur (uygulama değiştirip dönünce kaldığı yerden devam)
 
-module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED }) {
+module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats }) {
   const nsp = io.of('/bunker');
   const rooms = new Map();
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -102,7 +102,11 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     if (room.phase !== 'lobby' && (!teamCount(room, 'A') || !teamCount(room, 'B'))) room.phase = 'lobby';
     sendLobby(room);
   }
-  function startMatch(room) { room.autoAt = 0; room.backAt = 0; room.score = { A: 0, B: 0 }; room.round = 0; startRound(room); }
+  function startMatch(room) {
+    room.autoAt = 0; room.backAt = 0; room.score = { A: 0, B: 0 }; room.round = 0;
+    if (stats) for (const p of list(room)) if (!p.bot && !p.away) stats.match(p);
+    startRound(room);
+  }
   function startRound(room) {
     room.round++;
     const now = Date.now();
@@ -135,7 +139,10 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     if (att && att.bot && !v.bot) dmg = Math.round(dmg * (LV[room.botLevel] || LV[1]).dmg); // botlar insanlara daha az vurur
     v.hp -= dmg;
     fx(room, { t: 'hit', id: v.id, by, dmg });
-    if (v.hp <= 0) { v.alive = false; v.hp = 0; v.mount = null; fx(room, { t: 'die', id: v.id, by, w }); }
+    if (v.hp <= 0) {
+      v.alive = false; v.hp = 0; v.mount = null; fx(room, { t: 'die', id: v.id, by, w });
+      if (stats) { if (att && !att.bot && att.team !== v.team) stats.kill(att); if (!v.bot) stats.death(v); }   // admin istatistikleri
+    }
   }
 
   function attack(room, p, x, y, a) {
@@ -242,8 +249,11 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     } else p.mv = 0;
   }
 
+  let lastTick = Date.now();
+  const INMATCH = { countdown: 1, playing: 1, roundEnd: 1 };
   setInterval(() => {
-    const now = Date.now();
+    const now = Date.now(), tdt = Math.min(250, now - lastTick); lastTick = now;
+    if (stats) for (const room of rooms.values()) if (INMATCH[room.phase]) for (const p of list(room)) if (!p.bot && !p.away) stats.time(p, tdt, !room.solo);   // maçta geçen süre
     for (const room of rooms.values()) {
       for (const p of list(room)) if (p.away && now - p.away > GRACE) removePlayer(room, p.id);
       if (!rooms.has(room.code)) continue;
@@ -285,6 +295,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const me = () => { const r = roomOf(); return r && r.players.get(socket.id); };
     const join = (room, nick, dev) => {
       const p = newPlayer(socket.id, nick, pickTeam(room)); p.dev = dev || '';
+      if (stats) stats.seen(p);
       p.token = crypto.randomBytes(12).toString('hex');   // yeniden bağlanınca yerini geri almak için
       room.players.set(socket.id, p);
       if (!room.hostId) room.hostId = socket.id;
@@ -299,8 +310,14 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const room = newRoom(code); room.solo = true; // botlarla oynamak için özel oda
       const p = join(room, nick, dev);
       room.adminId = socket.id;
-      cb({ ok: true, id: socket.id, code, admin: true, solo: true, token: p.token, nick: p.nick });
+      cb({ ok: true, id: socket.id, code, admin: true, solo: true, boss: admin, token: p.token, nick: p.nick });
       sendLobby(room);
+    });
+    socket.on('nickCheck', (d, cb) => {   // menüde "Devam": isim bu telefona ait mi, ekranda nasıl görünecek (yönetici şifresi → Keserci)
+      if (typeof cb !== 'function') return;
+      const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick);
+      if (!admin && !claimNick(nick, devOf(d))) return cb({ err: NICK_TAKEN });
+      cb({ ok: true, nick, boss: admin });
     });
     socket.on('join', (d, cb) => {
       if (typeof cb !== 'function' || socket.data.room) return;
@@ -322,7 +339,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       }
       const p = join(room, nick, dev);
       if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
-      cb({ ok: true, id: socket.id, code: room.code, admin, token: p.token, nick: p.nick });
+      cb({ ok: true, id: socket.id, code: room.code, admin, boss: admin, token: p.token, nick: p.nick });
       sendLobby(room);
     });
     socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
@@ -405,10 +422,20 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         if (room.hostId === old) room.hostId = socket.id;
         const os = nsp.sockets.get(old); if (os) { os.data.room = null; os.disconnect(true); }
         socket.join(room.code); socket.data.room = room.code;
-        cb({ ok: true, id: socket.id, code: room.code, admin: room.adminId === socket.id, online: !!room.persistent, world: room.world });
+        cb({ ok: true, id: socket.id, code: room.code, admin: room.adminId === socket.id, boss: p.nick === ADMIN_NAME, online: !!room.persistent, world: room.world });
         sendLobby(room); return;
       }
       cb({ err: 'yok' });
     });
   });
+  return {
+    statsView() {   // admin uygulaması: kayıtlı istatistikler + kim şu an nerede
+      const live = new Map();
+      for (const room of rooms.values()) for (const p of list(room)) {
+        if (p.bot || p.away) continue;
+        live.set(stats.keyOf(p), room.solo ? (INMATCH[room.phase] ? 'bot' : 'lobi') : INMATCH[room.phase] ? 'online' : 'lobi');
+      }
+      return stats.view(live);
+    },
+  };
 };

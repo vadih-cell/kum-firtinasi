@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a120c">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bunker Admin">
+<title>Bunker Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: #1a120c; color: #f6e7c8; font-family: 'Pixelify Sans', ui-monospace, monospace; }
+  body { padding: max(14px, env(safe-area-inset-top)) 12px 40px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    background: linear-gradient(#2a1c12, #1a120c 320px); }
+  [hidden] { display: none !important; }
+  .wrap { width: min(640px, 100%); display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 6px 0 0; font-size: clamp(30px, 9vw, 44px); color: #f3c76b; text-align: center; line-height: .95; letter-spacing: 2px; text-shadow: 3px 3px 0 #8a3b1f, 5px 5px 0 #0d0905; }
+  .sub { margin: 0; text-align: center; color: #c9a98a; font-size: 14px; }
+  .panel { background: rgba(42,28,18,.95); border: 3px solid #d9a35f; box-shadow: 0 0 0 3px #1a120c, 5px 5px 0 rgba(0,0,0,.4); padding: 12px 14px; }
+  input { font: inherit; font-size: 20px; padding: 10px 12px; border: 3px solid #1a120c; background: #f6e7c8; color: #2a1c12; outline: none; width: 100%; }
+  button { font: inherit; font-weight: 700; font-size: 17px; padding: 8px 12px; border: 3px solid #1a120c; cursor: pointer; background: #d9823a; color: #1a120c; box-shadow: 0 4px 0 #8a3b1f; }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a3b1f; }
+  button.alt { background: #f0d9ae; box-shadow: 0 4px 0 #9a6a3a; }
+  button.sel { background: #f3c76b; outline: 3px solid #fff3c4; }
+  .login { display: flex; flex-direction: column; gap: 10px; }
+  .err { color: #ff8a7a; min-height: 1.2em; text-align: center; }
+  .warn { border-color: #c97a3a; color: #f0d9ae; font-size: 14px; line-height: 1.35; }
+  .warn b { color: #f3c76b; }
+  .sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .tile { background: rgba(42,28,18,.95); border: 3px solid #6b4a2b; padding: 8px 6px; text-align: center; }
+  .tile .v { font-size: 22px; font-weight: 700; color: #f3c76b; white-space: nowrap; }
+  .tile .k { font-size: 12px; color: #c9a98a; margin-top: 2px; }
+  .bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .bar .lbl { color: #c9a98a; font-size: 14px; margin-right: 2px; }
+  .bar button { font-size: 14px; padding: 5px 9px; }
+  .bar .sp { flex: 1; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .card { background: rgba(42,28,18,.95); border: 3px solid #6b4a2b; padding: 10px 12px; display: grid; grid-template-columns: 34px 1fr; gap: 2px 10px; }
+  .card.on { border-color: #4fb35a; }
+  .rank { grid-row: span 3; font-size: 22px; font-weight: 700; color: #9a7a5a; text-align: center; align-self: center; }
+  .name { font-size: 21px; font-weight: 700; color: #f6e7c8; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .name span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st { font-size: 12px; font-weight: 400; padding: 1px 6px; border: 2px solid currentColor; white-space: nowrap; }
+  .st.online { color: #6fdc7c; } .st.bot { color: #8fc3ff; } .st.lobi { color: #f3c76b; }
+  .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+  .nums div { background: rgba(255,255,255,.05); padding: 4px 4px; text-align: center; }
+  .nums b { display: block; font-size: 18px; color: #f3c76b; white-space: nowrap; }
+  .nums small { font-size: 11px; color: #c9a98a; }
+  .meta { font-size: 12px; color: #a98b6c; margin-top: 4px; line-height: 1.35; }
+  .empty { text-align: center; color: #c9a98a; padding: 20px 8px; }
+  .foot { text-align: center; font-size: 12px; color: #8a6d52; }
+  @media (max-width: 420px) { .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile .v { font-size: 20px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BUNKER<br>ADMIN</h1>
+  <p class="sub">Bedouin Bunker · oyuncular</p>
+
+  <div id="loginBox" class="panel login" hidden>
+    <input id="pass" type="password" placeholder="Yönetici şifresi" autocomplete="current-password" enterkeyhint="go">
+    <button id="btnLogin">Giriş</button>
+    <div id="lerr" class="err"></div>
+  </div>
+
+  <div id="main" hidden>
+    <div class="wrap">
+      <div id="warn" class="panel warn" hidden></div>
+      <div class="sum">
+        <div class="tile"><div class="v" id="sNow">0</div><div class="k">şu an oynuyor</div></div>
+        <div class="tile"><div class="v" id="sPl">0</div><div class="k">oyuncu</div></div>
+        <div class="tile"><div class="v" id="sTime">0</div><div class="k">toplam süre</div></div>
+        <div class="tile"><div class="v" id="sKill">0</div><div class="k">toplam öldürme</div></div>
+      </div>
+      <div class="bar" id="sortBar">
+        <span class="lbl">Sırala:</span>
+        <button class="alt" data-s="ms">Süre</button><button class="alt" data-s="kills">Öldürme</button><button class="alt" data-s="deaths">Ölüm</button><button class="alt" data-s="kd">K/Ö</button><button class="alt" data-s="last">Son giriş</button>
+      </div>
+      <div class="list" id="list"></div>
+      <div class="bar"><button class="alt" id="btnRefresh">↻ Yenile</button><span class="sp"></span><button class="alt" id="btnOut">Çıkış</button></div>
+      <div class="foot" id="foot"></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+  let pass = store.get('bba_pass') || '', data = null, sort = store.get('bba_sort') || 'ms', timer = null;
+
+  const dur = (ms) => { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return h ? h + ' sa ' + (m % 60) + ' dk' : m + ' dk'; };
+  const durShort = (ms) => { const h = ms / 3600000; return h >= 10 ? Math.round(h) + ' sa' : h >= 1 ? h.toFixed(1).replace('.', ',') + ' sa' : Math.floor(ms / 60000) + ' dk'; };
+  const ago = (t, now) => { if (!t) return '—'; const s = (now - t) / 1000; if (s < 90) return 'az önce'; const m = s / 60; if (m < 60) return Math.round(m) + ' dk önce'; const h = m / 60; if (h < 24) return Math.round(h) + ' sa önce'; const d = h / 24; return d < 30 ? Math.round(d) + ' gün önce' : new Date(t).toLocaleDateString('tr-TR'); };
+  const kd = (p) => p.kills / Math.max(1, p.deaths);
+  const LIVE = { online: 'online oynuyor', bot: 'botlarla oynuyor', lobi: 'lobide' };
+
+  async function load(silent) {
+    if (!pass) return showLogin();
+    try {
+      const r = await fetch('/api/bunker/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pass }), cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { if (r.status === 403) { store.del('bba_pass'); pass = ''; } return showLogin(j.err || 'Bağlanamadı.'); }
+      store.set('bba_pass', pass); data = j; render();
+      $('loginBox').hidden = true; $('main').hidden = false;
+    } catch (e) { if (!silent) $('foot').textContent = 'Bağlanamadı, tekrar denenecek…'; }
+  }
+  function showLogin(msg) { $('main').hidden = true; $('loginBox').hidden = false; $('lerr').textContent = msg || ''; }
+
+  function render() {
+    const now = data.now, P = data.players.slice();
+    const val = { ms: (p) => p.ms, kills: (p) => p.kills, deaths: (p) => p.deaths, kd, last: (p) => (p.live ? now + 1 : p.last) };
+    P.sort((a, b) => val[sort](b) - val[sort](a) || b.ms - a.ms);
+    for (const b of document.querySelectorAll('#sortBar button')) b.classList.toggle('sel', b.dataset.s === sort);
+    $('sNow').textContent = P.filter((p) => p.live === 'online' || p.live === 'bot').length;
+    $('sPl').textContent = P.length;
+    $('sTime').textContent = durShort(P.reduce((s, p) => s + p.ms, 0));
+    $('sKill').textContent = P.reduce((s, p) => s + p.kills, 0);
+    const w = $('warn');
+    if (!data.persistent) { w.hidden = false; w.innerHTML = '⚠️ <b>Kalıcı kayıt kapalı.</b> Sayılar sunucu yeniden başlayınca (deploy ya da 15 dk kimse oynamayınca) sıfırlanır. Kalıcı olması için Render\'a Upstash bilgilerini eklemek gerekiyor.'; }
+    else if (data.err) { w.hidden = false; w.innerHTML = '⚠️ <b>Kayıt sorunu:</b> ' + data.err.replace(/[<>&]/g, ''); }
+    else w.hidden = true;
+    const list = $('list'); list.textContent = '';
+    if (!P.length) { const e = document.createElement('div'); e.className = 'panel empty'; e.textContent = 'Henüz kimse oynamadı. Biri maça girince burada görünecek.'; list.append(e); }
+    P.forEach((p, i) => {
+      const c = document.createElement('div'); c.className = 'card' + (p.live === 'online' || p.live === 'bot' ? ' on' : '');
+      const rk = document.createElement('div'); rk.className = 'rank'; rk.textContent = i + 1;
+      const nm = document.createElement('div'); nm.className = 'name';
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = p.nick; nm.append(n);
+      if (p.live) { const s = document.createElement('span'); s.className = 'st ' + p.live; s.textContent = '● ' + LIVE[p.live]; nm.append(s); }
+      const nums = document.createElement('div'); nums.className = 'nums';
+      for (const [v, k] of [[dur(p.ms), 'süre'], [p.kills, 'öldürme'], [p.deaths, 'ölüm'], [kd(p).toFixed(2).replace('.', ','), 'K/Ö']]) { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = v; const s = document.createElement('small'); s.textContent = k; d.append(b, s); nums.append(d); }
+      const meta = document.createElement('div'); meta.className = 'meta';
+      meta.textContent = 'online ' + dur(p.msOn) + ' · botlarla ' + dur(Math.max(0, p.ms - p.msOn)) + ' · ' + p.matches + ' maç · son giriş: ' + (p.live ? 'şimdi' : ago(p.last, now)) + (p.names.length ? ' · eski isim: ' + p.names.join(', ') : '');
+      c.append(rk, nm, nums, meta); list.append(c);
+    });
+    $('foot').textContent = 'Güncellendi ' + new Date(now).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · her 15 saniyede yenilenir';
+  }
+
+  $('btnLogin').onclick = () => { pass = $('pass').value.trim(); if (!pass) return; $('lerr').textContent = 'Kontrol ediliyor…'; load(); };
+  $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnLogin').click(); });
+  for (const b of document.querySelectorAll('#sortBar button')) b.onclick = () => { sort = b.dataset.s; store.set('bba_sort', sort); render(); };
+  $('btnRefresh').onclick = () => load();
+  $('btnOut').onclick = () => { store.del('bba_pass'); pass = ''; data = null; $('pass').value = ''; showLogin(); };
+  if (pass) load(); else showLogin();
+  timer = setInterval(() => { if (pass && !document.hidden) load(true); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && pass) load(true); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
