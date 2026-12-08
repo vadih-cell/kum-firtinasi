@@ -383,12 +383,20 @@
   const DEV = /[?&]dev\b/.test(location.search);
   if (location.search) history.replaceState(null, '', location.pathname); // tek link: eski davet/admin parametrelerini sil
   $('nick').value = store.get('kf_nick') || '';
-  const step = (n) => { $('step1').hidden = n !== 1; $('step2').hidden = n !== 2; $('err').textContent = ''; };
+  // Bu telefonun kimliği: ismi bu telefona bağlar (başka telefon aynı ismi alamaz). İsim bir kez yazılır, sonra hep onunla girilir.
+  let DEVID = store.get('bb_dev');
+  if (!DEVID || !/^[a-z0-9]{8,32}$/.test(DEVID)) { DEVID = Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''); store.set('bb_dev', DEVID); }
+  let typedNick = '';
+  const step = (n) => {
+    $('step1').hidden = n !== 1; $('step2').hidden = n !== 2; $('err').textContent = '';
+    const nm = store.get('kf_shown') || typedNick; $('who').textContent = nm ? '👤 ' + nm : '';   // sunucunun onayladığı isim; kayıtlı ham yazı (yönetici şifresi olabilir) gösterilmez
+  };
   function next() {
     audio();
     const nick = $('nick').value.trim();
     if (!nick) { $('err').textContent = 'Önce bir isim yaz.'; $('nick').focus(); return; }
-    store.set('kf_nick', nick); $('nick').blur(); step(2);
+    if (nick !== store.get('kf_nick')) store.del('kf_shown');
+    typedNick = nick.slice(0, 12); store.set('kf_nick', nick); $('nick').blur(); step(2);
   }
   let soloWorld = ['demo', 'cephe'].includes(store.get('kf_world')) ? store.get('kf_world') : 'kamp';
   const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
@@ -400,14 +408,15 @@
     $('err').textContent = 'Bağlanıyor…';
     const done = (r) => {
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
-      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo);
+      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo); if (r.nick) store.set('kf_shown', r.nick);
       if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
         for (let i = 0; i < BB.TEAM_MAX - 1; i++) socket.emit('addBot', { team: 'A' });   // 10'a 10: sen + 9 bot, karşıda 10 bot
         for (let i = 0; i < BB.TEAM_MAX; i++) socket.emit('addBot', { team: 'B' }); }
     };
-    if (solo) socket.emit('create', { nick }, done); else socket.emit('join', { code: 'ONLINE', nick }, done);
+    if (solo) socket.emit('create', { nick, dev: DEVID }, done); else socket.emit('join', { code: 'ONLINE', nick, dev: DEVID }, done);
   }
   $('btnNext').onclick = next; $('btnBack').onclick = () => step(1);
+  if (store.get('kf_nick')) step(2);   // bu telefonun ismi kayıtlı: isim sorulmaz, doğrudan oyun seçimine
   $('btnOnline').onclick = () => go(false); $('btnSolo').onclick = () => go(true);
   $('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') next(); });
   const inviteUrl = () => location.origin + location.pathname;

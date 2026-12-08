@@ -24,6 +24,18 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   const onlineRoom = () => rooms.get(ONLINE) || Object.assign(newRoom(ONLINE), { persistent: true });
   onlineRoom();
   const sameName = (a, b) => a.toLocaleLowerCase('tr') === b.toLocaleLowerCase('tr');
+  // Her telefonun bir ismi: telefon kimliği (cihazda saklı rastgele kod) ile isim eşleşir; başka telefon o ismi alamaz.
+  // Sunucu açık kaldıkça tutulur (ücretsiz Render'da kalıcı disk yok: yeniden başlayınca telefon ismini ilk girişte yine sahiplenir).
+  const NICK_DEV = new Map(), DEV_NICK = new Map();
+  const devOf = (d) => { const v = String((d && d.dev) || ''); return /^[a-z0-9]{8,32}$/.test(v) ? v : ''; };
+  function claimNick(nick, dev) {
+    if (!dev) return true;
+    const k = nick.toLocaleLowerCase('tr'), o = NICK_DEV.get(k);
+    if (o && o !== dev) return false;
+    const old = DEV_NICK.get(dev); if (old && old !== k) NICK_DEV.delete(old);   // telefon ismini değiştirdi: eskisi serbest
+    NICK_DEV.set(k, dev); DEV_NICK.set(dev, k); return true;
+  }
+  const NICK_TAKEN = 'Bu isim başka bir telefona ait, başka bir isim seç.';
   function resetToLobby(room) {
     room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 }; room.autoAt = 0; room.backAt = 0;
     for (const p of list(room)) { p.alive = false; p.inRound = false; }
@@ -271,8 +283,8 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   nsp.on('connection', (socket) => {
     const roomOf = () => rooms.get(socket.data.room);
     const me = () => { const r = roomOf(); return r && r.players.get(socket.id); };
-    const join = (room, nick) => {
-      const p = newPlayer(socket.id, nick, pickTeam(room));
+    const join = (room, nick, dev) => {
+      const p = newPlayer(socket.id, nick, pickTeam(room)); p.dev = dev || '';
       p.token = crypto.randomBytes(12).toString('hex');   // yeniden bağlanınca yerini geri almak için
       room.players.set(socket.id, p);
       if (!room.hostId) room.hostId = socket.id;
@@ -281,11 +293,13 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     };
     socket.on('create', (d, cb) => {
       if (typeof cb !== 'function' || socket.data.room) return;
+      const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick), dev = devOf(d);
+      if (!admin && !claimNick(nick, dev)) return cb({ err: NICK_TAKEN, name: true });
       const code = newCode();
       const room = newRoom(code); room.solo = true; // botlarla oynamak için özel oda
-      const p = join(room, isAdminNick(d && d.nick) ? ADMIN_NAME : publicNick(d && d.nick));
+      const p = join(room, nick, dev);
       room.adminId = socket.id;
-      cb({ ok: true, id: socket.id, code, admin: true, solo: true, token: p.token });
+      cb({ ok: true, id: socket.id, code, admin: true, solo: true, token: p.token, nick: p.nick });
       sendLobby(room);
     });
     socket.on('join', (d, cb) => {
@@ -293,18 +307,22 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       const code = String((d && d.code) || '').toUpperCase().slice(0, 8);
       const room = code === ONLINE ? onlineRoom() : rooms.get(code);
       if (!room || room.solo) return cb({ err: 'Oda bulunamadı.' });
-      const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick);
-      const dup = list(room).find((p) => sameName(p.nick, nick));
-      if (dup && dup.away) removePlayer(room, dup.id);   // aynı isimli kopuk oyuncunun yerini al
+      const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick), dev = devOf(d);
+      if (!admin && !claimNick(nick, dev)) return cb({ err: NICK_TAKEN, name: true });
+      const dup = list(room).find((p) => !p.bot && sameName(p.nick, nick));
+      if (dup && (dup.away || (dev && dup.dev === dev))) {   // aynı isimli kopuk oyuncunun ya da aynı telefonun eski oturumunun yerini al
+        const os = nsp.sockets.get(dup.id); if (os && os.id !== socket.id) { os.leave(room.code); os.data.room = null; }
+        removePlayer(room, dup.id);
+      }
       else if (dup) return cb({ err: 'Bu isim şu an odada kullanılıyor, başka bir isim seç.', name: true });
       if (room.players.size >= B.TEAM_MAX * 2) {
         const bot = list(room).reverse().find((p) => p.bot);
         if (bot && ['lobby', 'matchEnd'].includes(room.phase)) room.players.delete(bot.id);
-        else return cb({ err: 'Oda dolu (5\'e 5).' });
+        else return cb({ err: 'Oda dolu (10\'a 10).' });
       }
-      const p = join(room, nick);
+      const p = join(room, nick, dev);
       if (admin) { room.adminId = socket.id; room.hostId = socket.id; }
-      cb({ ok: true, id: socket.id, code: room.code, admin, token: p.token });
+      cb({ ok: true, id: socket.id, code: room.code, admin, token: p.token, nick: p.nick });
       sendLobby(room);
     });
     socket.on('choose', (d) => { const room = roomOf(), p = me(); if (room && p) { setChoice(room, p, d); sendLobby(room); } });
