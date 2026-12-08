@@ -530,8 +530,11 @@
     if (l.world) setWorld(l.world);
     renderLobby(); updateScreens();
   });
+  let snapOff = null;   // sunucu saati → bu cihazın saati (en kısa gecikme): konumlar geliş anına göre değil sunucuda alındığı ana göre sıralanır
   socket.on('snap', (s) => {
-    const now = performance.now();
+    const recv = performance.now();
+    if (s.st) snapOff = snapOff === null || Math.abs(recv - s.st - snapOff) > 5000 ? recv - s.st : Math.min(snapOff + 0.02, recv - s.st);
+    const now = s.st ? s.st + snapOff : recv;   // paketler toplu gelse de 50 ms arayla dizilir: botlar fırlamaz
     phase = s.ph; phaseLeft = s.pe; roundLeft = s.rt;
     for (const [id, x, y, a, hp, alive, inR, mv, L] of s.pl) {
       const p = P(id);
@@ -543,7 +546,7 @@
       else { p.px = p.rx; p.py = p.ry; p.pa = p.ra; p.tx = x; p.ty = y; p.ta = a; const hb = p.hb || (p.hb = []); hb.push(now, x, y, a); if (hb.length > 48) hb.splice(0, hb.length - 48); }
       p.t0 = now;
     }
-    if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = now + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
+    if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = recv + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
   });
   socket.on('round', (r) => {
     round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0;
@@ -551,7 +554,7 @@
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
       p.L = s.L || 0;
       if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, eyeZ: null });
-      else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); p.hb = [p.t0, s.x, s.y, s.a]; }
+      else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); p.hb = []; }
     }
     if (!r.spawns[myId]) { me.alive = false; me.inRound = false; }
     phase = 'countdown'; updateScreens();
@@ -713,8 +716,8 @@
     for (const p of players.values()) {
       if (p.id === myId || p.dead) continue;
       const hb = p.hb, n = hb ? hb.length : 0;
-      if (n >= 8) {   // diğer oyuncular 80 ms geriden, gelen konumların arasından akıcı gösterilir: paket gecikip seyrekleşse de takılmaz
-        const rt = now - 80;
+      if (n >= 8) {   // diğer oyuncular 100 ms geriden, sunucu saatine göre dizilmiş konumların arasından gösterilir: paket gecikse/toplu gelse de akıcı
+        const rt = now - 100;
         if (rt <= hb[0]) { p.rx = hb[1]; p.ry = hb[2]; p.ra = hb[3]; }
         else if (rt >= hb[n - 4]) {   // en yeni konumdan da yeni: kısa süre aynı hızla sür, sonra dur
           const e = Math.min(rt - hb[n - 4], 60) / (hb[n - 4] - hb[n - 8] || 1);

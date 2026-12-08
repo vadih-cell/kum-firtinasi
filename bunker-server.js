@@ -208,8 +208,10 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
           ai.next = now + W.cd * L.rate * rnd(1, 1.4);
         }
         if (Math.random() < 0.02) ai.strafe = rnd(-1, 1);
-        const sx = -Math.sin(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt, sy = Math.cos(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt;
-        wd.move(p, sx, sy);
+        if (!goal) {   // yan adım sadece yerinde dururken: yaklaşırken de atsa iki hareket toplanıp yürüyüşten hızlı giderdi
+          const sx = -Math.sin(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt, sy = Math.cos(p.a) * ai.strafe * B.SPEED.walk * 0.6 * dt;
+          wd.move(p, sx, sy);
+        }
       } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
     } else ai.seen = null;
     if (goal) {
@@ -260,7 +262,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         else { room.phase = 'lobby'; sendLobby(room); }
       }
       nsp.to(room.code).volatile.emit('snap', {
-        ph: room.phase, pe: Math.max(0, room.phaseEnd - now), rt: Math.max(0, room.roundEnd - now),
+        st: now, ph: room.phase, pe: Math.max(0, room.phaseEnd - now), rt: Math.max(0, room.roundEnd - now),   // st: sunucu saati (akıcı ara konum için)
         pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0, p.L || 0]),
       });
     }
