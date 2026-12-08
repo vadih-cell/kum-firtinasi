@@ -1,7 +1,7 @@
 {
   "name": "Bedouin Bunker",
   "short_name": "Bedouin",
-  "description": "Bedouins ile Zabitans arasında 5'e 5 çöl çatışması.",
+  "description": "Bedouins ile Zabitans arasında 10'a 10 çöl çatışması.",
   "start_url": "/bunker/",
   "scope": "/",
   "display": "fullscreen",
