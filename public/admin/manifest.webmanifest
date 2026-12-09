@@ -1,7 +1,7 @@
 {
   "name": "Bunker Admin",
   "short_name": "Admin",
-  "description": "Bedouin Bunker oyuncuları: süre, öldürme, ölüm.",
+  "description": "Bedouins Bunker oyuncuları: süre, öldürme, ölüm.",
   "id": "/admin/",
   "start_url": "/admin/",
   "scope": "/admin/",

@@ -425,7 +425,7 @@
   $('btnOnline').onclick = () => go(false); $('btnSolo').onclick = () => go(true);
   $('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') next(); });
   const inviteUrl = () => location.origin + location.pathname;
-  const SHARE_TEXT = "Bedouin Bunker'da kapışalım! Bedouins mi Zabitans mı? 🏜️⚔️ Linke tıkla, ismini yaz, Online Odaya Katıl: ";
+  const SHARE_TEXT = "Bedouins Bunker'da kapışalım! Bedouins mi Zabitans mı? 🏜️⚔️ Linke tıkla, ismini yaz, Online Odaya Katıl: ";
   $('btnShare').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(SHARE_TEXT + inviteUrl()), '_blank');
   $('btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(inviteUrl()); $('btnCopy').textContent = 'Kopyalandı ✓'; } catch (e) { window.prompt('Linki kopyala:', inviteUrl()); } setTimeout(() => ($('btnCopy').textContent = 'Linki Kopyala'), 1500); };
   $('btnStart').onclick = () => { audio(); tryFull(); socket.emit('start'); };

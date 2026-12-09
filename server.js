@@ -24,7 +24,7 @@ app.get(['/bunker/', '/bunker/index.html'], (req, res) => {
   if (req.path === '/bunker') return res.redirect(301, '/bunker/' + req.originalUrl.slice(7));   // eğik çizgisiz adres: eskisi gibi /bunker/'e
   if (!bunkerHtml) bunkerHtml = require('fs').readFileSync(path.join(__dirname, 'public/bunker/index.html'), 'utf8')
     .replace(/src="(bshared|bunker)\.js"/g, `src="$1.js?v=${VER}"`)
-    .replace('<h1>BEDOUIN<br>BUNKER</h1>', `<h1>BEDOUIN<br>BUNKER</h1>\n  <div style="font-size:11px;opacity:.5;margin:-4px 0 6px">sürüm ${VER}</div>`);
+    .replace('<h1>BEDOUINS<br>BUNKER</h1>', `<h1>BEDOUINS<br>BUNKER</h1>\n  <div style="font-size:11px;opacity:.5;margin:-4px 0 6px">sürüm ${VER}</div>`);
   res.set('Cache-Control', 'no-cache').type('html').send(bunkerHtml);
 });
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 })); // güncellemeler hemen görünsün
