@@ -95,7 +95,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     if (room.adminId === id) { room.adminId = null; for (const b of list(room)) if (b.bot) room.players.delete(b.id); }
     const hs = humans(room);
     if (!hs.length) {
-      if (room.persistent) { for (const b of list(room)) room.players.delete(b.id); resetToLobby(room); room.hostId = null; return; }
+      if (room.persistent) { for (const b of list(room)) room.players.delete(b.id); resetToLobby(room); room.hostId = null; room.world = 'kamp'; return; }   // online oda boşalınca varsayılan dünyaya (Çöl Kampı) döner
       rooms.delete(room.code); return;
     }
     if (room.hostId === id) room.hostId = hs[0].id;

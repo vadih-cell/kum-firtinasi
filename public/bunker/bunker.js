@@ -414,7 +414,7 @@
     const done = (r) => {
       if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
       $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo); if (r.nick) store.set('kf_shown', r.nick); if (r.boss) store.set('kf_boss', '1'); else store.del('kf_boss'); paintBoss();
-      if (solo) { tryFull(); socket.emit('world', { id: soloWorld }); socket.emit('choose', { team: 'A' });   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
+      if (solo) { tryFull(); socket.emit('world', { id: isBoss() && bossUI ? soloWorld : 'kamp' }); socket.emit('choose', { team: 'A' });   // botlu oda Çöl Kampı ile açılır (menüde harita seçimi sadece 🛡️ açıkken)   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
         for (let i = 0; i < BB.TEAM_MAX - 1; i++) socket.emit('addBot', { team: 'A' });   // 10'a 10: sen + 9 bot, karşıda 10 bot
         for (let i = 0; i < BB.TEAM_MAX; i++) socket.emit('addBot', { team: 'B' }); }
     };
@@ -481,11 +481,13 @@
     const inGame = !!myId && phase !== 'lobby';
     $('bossBtn').hidden = !isBoss() || inGame; $('bossBtn').classList.toggle('sel', bossUI);
     $('btnAdminApp').hidden = $('btnAdminMenu').hidden = !(isBoss() && bossUI);
+    $('worldPick').hidden = $('btnStats').hidden = !(isBoss() && bossUI);   // ana menüde harita seçimi ve İstatistikler: normal oyuncuda yok (İstatistikler lobide herkese açık)
   }
   $('bossBtn').onclick = () => { bossUI = !bossUI; store.set('kf_bossUI', bossUI ? '1' : '0'); paintBoss(); renderLobby(); updateScreens(); };
   const openAdmin = () => { store.set('bba_pass', store.get('kf_nick') || ''); $('adminFrame').src = '/admin/'; $('adminScr').hidden = false; };   // oyunun içinde açılır (uygulamadan çıkmadan)
   $('btnAdminApp').onclick = openAdmin; $('btnAdminMenu').onclick = openAdmin;
   $('btnAdminClose').onclick = () => { $('adminScr').hidden = true; $('adminFrame').src = 'about:blank'; };
+  paintBoss();   // açılışta da: normal oyuncuda yönetici parçaları baştan gizli
   // Herkes için istatistikler: süre, öldürme, ölüm (kendin + tüm oyuncular)
   const durTxt = (ms) => { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return h ? h + ' sa ' + (m % 60) + ' dk' : m + ' dk'; };
   async function openStats() {
