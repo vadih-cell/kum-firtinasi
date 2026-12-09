@@ -480,10 +480,12 @@
   function paintBoss() {
     const inGame = !!myId && phase !== 'lobby';
     $('bossBtn').hidden = !isBoss() || inGame; $('bossBtn').classList.toggle('sel', bossUI);
-    $('btnAdminApp').hidden = !(isBoss() && bossUI);
+    $('btnAdminApp').hidden = $('btnAdminMenu').hidden = !(isBoss() && bossUI);
   }
   $('bossBtn').onclick = () => { bossUI = !bossUI; store.set('kf_bossUI', bossUI ? '1' : '0'); paintBoss(); renderLobby(); updateScreens(); };
-  $('btnAdminApp').onclick = () => { store.set('bba_pass', store.get('kf_nick') || ''); window.open('/admin/', '_blank'); };
+  const openAdmin = () => { store.set('bba_pass', store.get('kf_nick') || ''); $('adminFrame').src = '/admin/'; $('adminScr').hidden = false; };   // oyunun içinde açılır (uygulamadan çıkmadan)
+  $('btnAdminApp').onclick = openAdmin; $('btnAdminMenu').onclick = openAdmin;
+  $('btnAdminClose').onclick = () => { $('adminScr').hidden = true; $('adminFrame').src = 'about:blank'; };
   // Herkes için istatistikler: süre, öldürme, ölüm (kendin + tüm oyuncular)
   const durTxt = (ms) => { const m = Math.floor(ms / 60000), h = Math.floor(m / 60); return h ? h + ' sa ' + (m % 60) + ' dk' : m + ' dk'; };
   async function openStats() {

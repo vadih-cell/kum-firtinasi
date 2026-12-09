@@ -55,6 +55,10 @@
   .stepbox { display: flex; flex-direction: column; gap: 10px; }
   .lbl { font-size: 14px; color: #d9b98a; margin: 2px 0 -4px; }
   #statsScr { z-index: 30; background: rgba(26,18,12,.82); }
+  #adminScr { position: fixed; inset: 0; z-index: 35; background: #1a120c; display: flex; flex-direction: column; }
+  #adminScr[hidden] { display: none; }
+  #adminScr iframe { flex: 1; width: 100%; border: 0; background: #1a120c; }
+  #btnAdminClose { align-self: flex-start; margin: max(8px, env(safe-area-inset-top)) 10px 0; }   /* sağ üstte 🛡️ var */
   .stme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .stme div { background: rgba(255,255,255,.07); border: 3px solid #6b4a2b; padding: 8px 4px; text-align: center; }
   .stme b { display: block; font-size: 24px; color: #f3c76b; white-space: nowrap; }
@@ -106,6 +110,7 @@
       <button id="btnSolo" class="alt">🤖 Botlarla Oyna</button>
       <div class="row" id="worldPick"><button class="alt" data-w="kamp">🏜️ Çöl Kampı</button><button class="alt" data-w="demo">🧪 Deneme</button><button class="alt" data-w="cephe">⚔️ Cephe</button></div>
       <button id="btnStats" class="alt">📊 İstatistikler</button>
+      <button id="btnAdminMenu" class="alt" hidden>🛡️ Admin paneli</button>
       <button id="btnBack" class="alt">← İsmi değiştir</button>
     </div>
     <div id="err" class="err"></div>
@@ -164,6 +169,7 @@
     <button id="btnStatsClose">Kapat</button>
   </div>
 </div>
+<div id="adminScr" hidden><button id="btnAdminClose">✕ Kapat</button><iframe id="adminFrame" title="Admin paneli"></iframe></div>
 <button id="bossBtn" class="alt" hidden title="Admin özellikleri">🛡️</button>
 <div id="endPanel" hidden><button id="btnRematch">Rövanş</button><button id="btnLobby" class="alt">Lobiye Dön</button><p id="endMsg" class="muted"></p></div>
 <div id="rotate"><div class="ph"></div>Telefonu yan çevir</div>
