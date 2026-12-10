@@ -37,7 +37,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   }
   const NICK_TAKEN = 'Bu isim başka bir telefona ait, başka bir isim seç.';
   function resetToLobby(room) {
-    room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 }; room.autoAt = 0; room.backAt = 0;
+    room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 }; room.autoAt = 0; room.backAt = 0; room.paused = false;
     for (const p of list(room)) { p.alive = false; p.inRound = false; }
   }
   // Bir takım boşsa diğerinden oyuncu kaydır (Lawrence/Kuşçubaşı karşı tarafa geçerse bedevi olur)
@@ -108,7 +108,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     startRound(room);
   }
   function startRound(room) {
-    room.round++;
+    room.round++; room.paused = false;
     const now = Date.now();
     const spawned = {};
     for (const t of ['A', 'B']) {
@@ -253,7 +253,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   const INMATCH = { countdown: 1, playing: 1, roundEnd: 1 };
   setInterval(() => {
     const now = Date.now(), tdt = Math.min(250, now - lastTick); lastTick = now;
-    if (stats) for (const room of rooms.values()) if (INMATCH[room.phase]) for (const p of list(room)) if (!p.bot && !p.away) stats.time(p, tdt, !room.solo);   // maçta geçen süre
+    if (stats) for (const room of rooms.values()) if (INMATCH[room.phase] && !room.paused) for (const p of list(room)) if (!p.bot && !p.away) stats.time(p, tdt, !room.solo);   // maçta geçen süre
     for (const room of rooms.values()) {
       for (const p of list(room)) if (p.away && now - p.away > GRACE) removePlayer(room, p.id);
       if (!rooms.has(room.code)) continue;
@@ -270,6 +270,13 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         }
       }
       if (room.phase === 'lobby') continue;
+      if (room.paused) {   // botlu oda duraklatıldı: botlar, süre, tur akışı bekler (süreler devamda ileri kaydırılır)
+        nsp.to(room.code).volatile.emit('snap', {
+          st: now, pz: 1, ph: room.phase, pe: Math.max(0, room.phaseEnd - room.pausedAt), rt: Math.max(0, room.roundEnd - room.pausedAt),
+          pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, 0, p.L || 0]),
+        });
+        continue;
+      }
       if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
       if (room.phase === 'playing') {
         for (const p of list(room)) if (p.bot && p.alive) botThink(room, p, 0.05, now);
@@ -355,8 +362,15 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       balance(room);
       if (teamCount(room, 'A') && teamCount(room, 'B')) startMatch(room); else sendLobby(room);
     });
+    socket.on('pause', (d) => {   // botlu odada oyunu kuran durdurur/devam ettirir
+      const room = roomOf(); if (!room || !room.solo || room.adminId !== socket.id || !INMATCH[room.phase]) return;
+      const now = Date.now();
+      if (d && d.on && !room.paused) { room.paused = true; room.pausedAt = now; }
+      else if (!(d && d.on) && room.paused) { const dt = now - room.pausedAt; room.phaseEnd += dt; room.roundEnd += dt; room.paused = false; }
+      nsp.to(room.code).emit('paused', { on: !!room.paused });
+    });
     socket.on('st', (d) => {
-      const p = me(); if (!p || !p.alive || !d) return;
+      const p = me(); if (!p || !p.alive || !d || (roomOf() || {}).paused) return;
       if (p.mount != null) { const m = WD(roomOf()).MGS[p.mount]; if (m) p.a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(num(d.a, p.a), m.a))); p.mv = 0; return; }
       const x = num(d.x, p.x), y = num(d.y, p.y), wd = WD(roomOf() || {});
       let L = p.L || 0;
@@ -366,7 +380,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       p.a = num(d.a, p.a); p.mv = d.mv ? 1 : 0;
     });
     socket.on('fire', (d) => {
-      const room = roomOf(), p = me(); if (!room || !p || !d) return;
+      const room = roomOf(), p = me(); if (!room || !p || !d || room.paused) return;
       let x = num(d.x, p.x), y = num(d.y, p.y);
       if (Math.hypot(x - p.x, y - p.y) > 1.5) { x = p.x; y = p.y; }
       attack(room, p, x, y, num(d.a, p.a));
@@ -377,7 +391,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     socket.on('mount', (d, cb) => {
       const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
       const wd = WD(room), i = Math.round(num(d && d.i, -1)), m = wd.MGS[i];
-      if (!m || !p.alive || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - m.x, p.y - m.y) > 1.5 || (m.L || 0) !== (p.L || 0)) return cb({ err: 1 });
+      if (!m || !p.alive || room.paused || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - m.x, p.y - m.y) > 1.5 || (m.L || 0) !== (p.L || 0)) return cb({ err: 1 });
       if (list(room).some((o) => o !== p && o.alive && o.mount === i)) return cb({ err: 'dolu' });
       p.mount = i; p.x = m.x - Math.cos(m.a) * 0.45; p.y = m.y - Math.sin(m.a) * 0.45; p.a = m.a;
       cb({ ok: true, x: p.x, y: p.y, a: p.a });

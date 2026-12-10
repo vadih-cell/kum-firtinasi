@@ -368,6 +368,7 @@
     touch() { const r = RES.get(); if (r) RES.set(r.token, r.online); },
     clear() { try { localStorage.removeItem('bb_res'); } catch (e) {} },
   };
+  let paused = false;   // botlu oda duraklatıldı (sunucudan)
   let myId = null, roomCode = null, lobby = null, phase = 'lobby', phaseLeft = 0, roundLeft = 0, round = 0, score = { A: 0, B: 0 }, lastPhase = 'lobby';
   const players = new Map();
   const me = { x: 3.5, y: 8.5, a: 0, alive: false, hp: 100, inRound: false, lastAtk: 0, atkT: -1e9, bob: 0, moving: false, running: false };
@@ -558,6 +559,7 @@
     document.body.classList.toggle('ingame', inGame);
     $('touch').hidden = !(inGame && isTouch); $('hud').hidden = !inGame;
     const host = ctlOn(); paintBoss();
+    if (paused && !(myId && (phase === 'countdown' || phase === 'playing' || phase === 'roundEnd'))) setPaused(false);   // lobiye/menüye dönünce duraklatma kalkar
     $('endPanel').hidden = !(inGame && phase === 'matchEnd'); $('btnRematch').hidden = !host; $('btnLobby').hidden = !host; $('btnHome').hidden = !host;
     const back = lobby && lobby.backLeft != null ? Math.max(1, Math.ceil(lobby.backLeft / 1000)) : null;
     $('endMsg').textContent = host ? '' : lobby && lobby.online ? (back ? back + ' sn sonra lobiye dönülüyor, yeni maç başlayacak…' : 'Yeni maç birazdan…') : '';
@@ -579,7 +581,7 @@
     const recv = performance.now();
     if (s.st) snapOff = snapOff === null || Math.abs(recv - s.st - snapOff) > 5000 ? recv - s.st : Math.min(snapOff + 0.02, recv - s.st);
     const now = s.st ? s.st + snapOff : recv;   // paketler toplu gelse de 50 ms arayla dizilir: botlar fırlamaz
-    phase = s.ph; phaseLeft = s.pe; roundLeft = s.rt;
+    phase = s.ph; phaseLeft = s.pe; roundLeft = s.rt; if (!!s.pz !== paused) setPaused(!!s.pz);
     for (const [id, x, y, a, hp, alive, inR, mv, L] of s.pl) {
       const p = P(id);
       p.hp = hp; p.alive = !!alive; p.inRound = !!inR; p.mv = mv; p.L = L || 0;
@@ -608,6 +610,18 @@
     msg = r.winner ? { text: TEAMS[r.winner].name + ' turu aldı!', color: TEAMS[r.winner].color, until: performance.now() + 3200 } : { text: 'Berabere!', color: '#f3c76b', until: performance.now() + 3200 };
     if (r.winner && myP() && myP().team === r.winner) SFX.win();
   });
+  // Botlu odada duraklatma: ⏸ düğmesi / P tuşu; uygulama arka plana geçince (telefon çaldı, başka uygulama) kendiliğinden durur
+  const canPause = () => !!(lobby && !lobby.online && lobby.adminId === myId && (phase === 'countdown' || phase === 'playing' || phase === 'roundEnd'));
+  function setPaused(on) {
+    paused = on; $('pauseScr').hidden = !on; $('btnPause').textContent = on ? '▶' : '⏸';
+    $('btnResume').hidden = !canPause(); $('pauseMsg').textContent = canPause() ? 'Botlar ve süre bekliyor.' : 'Oyunu kuran kişi durdurdu.';
+    if (on) { keys.clear(); firing = false; if (document.pointerLockElement) document.exitPointerLock(); }
+  }
+  const askPause = (on) => { if (canPause()) socket.emit('pause', { on }); };
+  socket.on('paused', (r) => setPaused(!!r.on));
+  $('btnPause').onclick = () => askPause(!paused); $('btnResume').onclick = () => askPause(false);
+  addEventListener('keydown', (e) => { if (e.code === 'KeyP' && document.activeElement !== $('nick')) askPause(!paused); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) askPause(true); });
   socket.on('matchEnd', (r) => { score = r.score; msg = { text: TEAMS[r.winner].name.toUpperCase() + ' KAZANDI!', color: TEAMS[r.winner].color, until: Infinity, big: true }; phase = 'matchEnd'; SFX.win(); updateScreens(); });
   socket.on('fx', (e) => {
     const now = performance.now();
@@ -720,7 +734,7 @@
   // ============ GÜNCELLEME ============
   let lastT = performance.now(), lastSend = 0, lastL = 0, layerFade = -1e9;
   function update(dt, now) {
-    const canMove = me.alive && (phase === 'playing' || phase === 'roundEnd');
+    const canMove = !paused && me.alive && (phase === 'playing' || phase === 'roundEnd');
     let fwd = 0, str = 0, run = false;
     if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
@@ -731,7 +745,7 @@
       const dx = stick.L.x - stick.L.x0, dy = stick.L.y - stick.L.y0, d = Math.hypot(dx, dy);
       if (d > 8) { fwd = clamp(-dy / STICK_R, -1, 1); str = clamp(dx / STICK_R, -1, 1); run = d > STICK_R * 1.05 && -dy > Math.abs(dx) * 0.6; }
     }
-    if (me.alive) me.a += turnAcc;
+    if (me.alive && !paused) me.a += turnAcc;
     turnAcc = 0;
     const mgM = me.mount != null ? WLD.MGS[me.mount] : null;
     if (mgM) { fwd = 0; str = 0; me.a = mgM.a + clamp(angDiff(me.a, mgM.a), -1.3, 1.3); }   // yuvada: yürünmez, ±75° döner
@@ -747,7 +761,7 @@
     let hold = false;
     if (W.auto) for (const lk of looks.values()) if (lk.fire && lk.moved < 14 && now - lk.t0 > 140) hold = true;
     const tap = now - tapFireAt < 260 || hold;
-    if ((firing || tap) && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
+    if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
       const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
       socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
@@ -756,7 +770,7 @@
       shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' || pw === 'mitralyoz' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);
     }
     if ((me.L || 0) !== lastL) { lastL = me.L || 0; layerFade = now; me.eyeZ = null; }   // merdivenden kat değişti: kısa karartma
-    if (me.alive && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0, L: me.L || 0 }); }
+    if (me.alive && !paused && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0, L: me.L || 0 }); }
     for (const p of players.values()) {
       if (p.id === myId || p.dead) continue;
       const hb = p.hb, n = hb ? hb.length : 0;
@@ -781,7 +795,7 @@
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
     { const tz0 = WLD.floorAt(me.x, me.y, me.L || 0) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
-    phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000);
+    if (!paused) { phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000); }
     // mitralyöz yuvası: yakınındaysan "Mitralyöz" düğmesi, yuvadaysan "Bırak"
     nearMG = -1;
     if (me.alive && me.mount == null && (phase === 'playing' || phase === 'countdown')) WLD.MGS.forEach((m, i) => { if (Math.hypot(me.x - m.x, me.y - m.y) < 1.4 && (m.L || 0) === (me.L || 0)) nearMG = i; });
@@ -789,6 +803,7 @@
     if ($('btnMG').textContent !== mgTxt) $('btnMG').textContent = mgTxt;
     $('btnMG').hidden = !mgTxt;
     $('btnBot').hidden = !(WLD.liveBots && ctlOn() && (phase === 'playing' || phase === 'countdown'));
+    $('btnPause').hidden = !canPause();
   }
   let nearMG = -1;
   function toggleMG() {
