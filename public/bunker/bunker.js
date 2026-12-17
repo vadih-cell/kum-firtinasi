@@ -334,7 +334,7 @@
   const DOLL = {};
   function doll(look, w, dir, fr) {
     const k = look + w + dir + fr;
-    return DOLL[k] || (DOLL[k] = canvasTex(24, 40, (g) => drawDoll(g, LOOKS[look], w === 'makineli' || w === 'tekatim' ? 'tufek' : w, dir, fr)));
+    return DOLL[k] || (DOLL[k] = canvasTex(24, 40, (g) => drawDoll(g, LOOKS[look], w === 'makineli' || w === 'tekatim' || w === 'cifte' ? 'tufek' : w, dir, fr)));
   }
   const lookOf = (p) => (p.ch === 'lawrence' ? 'lawrence' : p.ch === 'kuscubasi' ? 'kuscubasi' : p.team === 'A' ? 'bedeviA' : 'bedeviB');
 
@@ -350,6 +350,8 @@
     tufek: (v) => { snd(0.5, 2200, 'lowpass', 0.6 * v, 180); tone(200, 50, 0.2, 'sawtooth', 0.1 * v); },
     tabanca: (v) => { snd(0.2, 2600, 'lowpass', 0.4 * v, 400); tone(170, 60, 0.08, 'square', 0.08 * v); },
     kilic: (v) => snd(0.16, 1200, 'bandpass', 0.4 * v, 5000),
+    cifte: (v) => { snd(0.6, 1500, 'lowpass', 0.85 * v, 80); tone(110, 32, 0.28, 'sawtooth', 0.15 * v); },   // kalın, boğuk patlama
+    kir: () => { snd(0.04, 2800, 'highpass', 0.16); setTimeout(() => snd(0.03, 1800, 'bandpass', 0.12), 70); },   // namlu kırılır / kapanır
     makineli: (v) => { snd(0.09, 2400, 'lowpass', 0.32 * v, 500); tone(150, 60, 0.05, 'square', 0.06 * v); },
     tekatim: (v) => { snd(0.7, 1800, 'lowpass', 0.75 * v, 120); tone(140, 40, 0.3, 'sawtooth', 0.12 * v); },
     hit: () => tone(190, 70, 0.09, 'square', 0.12), die: () => tone(320, 50, 0.4, 'sawtooth', 0.12),
@@ -595,7 +597,7 @@
     if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = recv + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
   });
   socket.on('round', (r) => {
-    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0;
+    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0; me.shots = 0;
     for (const [id, s] of Object.entries(r.spawns)) {
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
       p.L = s.L || 0;
@@ -627,7 +629,10 @@
     const now = performance.now();
     if (e.t === 'shot') {
       if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; const d = p ? Math.hypot(p.rx - me.x, p.ry - me.y) : 10; (SFX[e.w] || SFX.tabanca)(clamp(1.2 - d / 25, 0.15, 1) * ((e.L || 0) === (me.L || 0) ? 1 : 0.35)); }
-      puffs.push({ L: e.L || 0, x: e.ex - Math.cos(Math.atan2(e.ey - e.y, e.ex - e.x)) * 0.05, y: e.ey - Math.sin(Math.atan2(e.ey - e.y, e.ex - e.x)) * 0.05, z: 0.45 + Math.random() * 0.1, t: now, k: e.hit ? 'blood' : 'sand' });
+      for (const q of e.pel || [[e.ex, e.ey, e.hit ? 1 : 0]]) {   // saçmalı atışta her tanenin izi
+        const ang = Math.atan2(q[1] - e.y, q[0] - e.x);
+        puffs.push({ L: e.L || 0, x: q[0] - Math.cos(ang) * 0.05, y: q[1] - Math.sin(ang) * 0.05, z: (e.pel ? 0.3 + Math.random() * 0.35 : 0.45 + Math.random() * 0.1), t: now, k: q[2] ? 'blood' : 'sand' });
+      }
     } else if (e.t === 'slash') { if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; SFX.kilic(0.7); } }
     else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } if (e.by === myId) { hitT = now; tone(1400, 1800, 0.05, 'square', 0.06); } }
     else if (e.t === 'die') {
@@ -761,8 +766,10 @@
     let hold = false;
     if (W.auto) for (const lk of looks.values()) if (lk.fire && lk.moved < 14 && now - lk.t0 > 140) hold = true;
     const tap = now - tapFireAt < 260 || hold;
-    if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd) {
+    if (W.mag && now - me.lastAtk >= W.reload) me.shots = 0;   // çifte: doldurma bitti
+    if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd && !(W.mag && (me.shots || 0) >= W.mag)) {
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
+      if (W.mag) { me.shots = (me.shots || 0) + 1; if (me.shots >= W.mag) { setTimeout(SFX.kir, 330); setTimeout(SFX.kir, W.reload - 250); } }
       const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
       socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
       const pw = mgM ? 'mitralyoz' : (myP() || {}).w || 'tufek';
@@ -1553,18 +1560,20 @@
   }
 
   // Birinci şahıs silah: 3B modelden çizilmiş piksel sprite'lar (karakter başına bir şerit, yarım çözünürlük, kenarlarda pay)
-  const FP = { W: 180, H: 110, M: 10, idx: { tabanca: 0, tufek: 1, makineli: 2, tekatim: 3, kilic: 4, mitralyoz: 7 },
-    muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4], mitralyoz: [89.6, 64.9] },
-              B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4], mitralyoz: [89.6, 64.9] } },
+  const FP = { W: 180, H: 110, M: 10, idx: { tabanca: 0, tufek: 1, makineli: 2, tekatim: 3, cifte: 4, mitralyoz: 7 },   // 5: çifte kırık (doldurma)
+    muzzle: { A: { tabanca: [96.3, 57.0], tufek: [94.2, 58.9], makineli: [93.6, 60.9], tekatim: [93.0, 57.4], cifte: [95.3, 59.6], mitralyoz: [89.6, 64.9] },
+              B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4], cifte: [95.3, 59.6], mitralyoz: [89.6, 64.9] } },
     img: {} };
-  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=3'; FP.img[k] = im; }
+  for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=4'; FP.img[k] = im; }
   function drawWeaponSprite(p, now) {
     const im = FP.img[lookOf(p)]; if (!im || !im.complete || !im.naturalWidth) return false;
     const w = me.mount != null ? 'mitralyoz' : p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
     const bx = me.moving ? Math.sin(me.bob) * 4 : 0, by = me.moving ? Math.abs(Math.cos(me.bob)) * 4 : 0;
     let fi = FP.idx[w] != null ? FP.idx[w] : 0, dx = 0, dy = 0, flash = 0;
-    if (w === 'kilic') {
-      if (t < 70) fi = 5; else if (t < 190) fi = 6; else if (t < 320) dy = 34 * (1 - (t - 190) / 130);
+    if (w === 'cifte') {   // sert geri tepme; iki atıştan sonra namlu kırılır, fişek değişir, kapanır
+      dy = t < 140 ? 13 * (1 - t / 140) : 0; flash = t < 75 ? 11 : 0;
+      const R = WEAPONS.cifte.reload;
+      if ((me.shots || 0) >= WEAPONS.cifte.mag && t > 300 && t < R) { const k = (t - 300) / (R - 300), s = Math.sin(k * Math.PI); if (k < 0.85) fi = 5; dy += s * 16; dx = s * 5; }
     } else if (w === 'makineli' || w === 'mitralyoz') {
       if (t < 90) { dy = 3 * (1 - t / 90) + Math.random() * 2; dx = (Math.random() - 0.5) * 2; }
       flash = t < 55 ? 7 : 0;

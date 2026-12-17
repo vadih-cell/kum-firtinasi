@@ -83,7 +83,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
     const used = new Set(list(room).map((p) => p.nick));
     const nick = BOT_NAMES[team].find((n) => !used.has(n)) || 'Bot';
     const p = newPlayer('bot-' + Math.random().toString(36).slice(2, 9), nick, team);
-    p.bot = true; p.w = ['tufek', 'tufek', 'tabanca', 'kilic', 'makineli', 'tekatim'][Math.floor(Math.random() * 6)];
+    p.bot = true; p.w = ['tufek', 'tufek', 'tabanca', 'cifte', 'makineli', 'tekatim'][Math.floor(Math.random() * 6)];
     p.ai = {};
     room.players.set(p.id, p);
   }
@@ -116,7 +116,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       list(room).filter((p) => p.team === t).forEach((p, i) => {
         const s = sp[i % sp.length];
         const face = WD(room).FACE ? WD(room).FACE[t] : t === 'A' ? 0 : Math.PI;
-        Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0 });
+        Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0, shots: 0 });
         p.mount = null;
         if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
         spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
@@ -148,20 +148,31 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   function attack(room, p, x, y, a) {
     if (!p.alive || room.phase !== 'playing') return;
     const mg = p.mount != null, W = mg ? B.MG : B.WEAPONS[p.w], wn = mg ? 'mitralyoz' : p.w, now = Date.now();
-    if (now - p.last < W.cd * 0.85) return;
+    if (W.mag) {   // şarjörlü (çifte): iki atış, sonra doldurma süresi; bekleyince kendiliğinden dolar
+      let shots = now - p.last >= W.reload * 0.85 ? 0 : p.shots || 0;
+      if (shots >= W.mag || now - p.last < W.cd * 0.85) return;
+      p.shots = shots + 1;
+    } else if (now - p.last < W.cd * 0.85) return;
     p.last = now;
     if (mg) { const m = WD(room).MGS[p.mount]; x = p.x; y = p.y; a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(a, m.a))); }
-    if (!mg && p.w === 'kilic') {
-      fx(room, { t: 'slash', id: p.id });
-      for (const v of list(room)) {
-        if (!v.alive || v.team === p.team || (v.L || 0) !== (p.L || 0)) continue;
-        const d = Math.hypot(v.x - p.x, v.y - p.y);
-        if (d < W.range && Math.abs(angDiff(Math.atan2(v.y - p.y, v.x - p.x), a)) < 0.75) damage(room, v, W.dmg, p.id, p.w);
+    if (W.pellets) {   // saçma: her tane ayrı ışın; vurulan başına toplam hasar (yakında tam, menzil sonunda %40)
+      const got = new Map(), pel = [];
+      for (let i = 0; i < W.pellets; i++) {
+        const r = trace(room, p, x, y, a + (Math.random() - 0.5) * W.spread * 2, W.range);
+        pel.push([Math.round(r.ex * 100) / 100, Math.round(r.ey * 100) / 100, r.best ? 1 : 0]);
+        if (r.best) got.set(r.best, (got.get(r.best) || 0) + W.dmg * (1 - 0.6 * r.bd / W.range));
       }
+      fx(room, { t: 'shot', id: p.id, x, y, ex: pel[0][0], ey: pel[0][1], w: wn, hit: null, L: p.L || 0, pel });
+      for (const [v, d] of got) damage(room, v, Math.round(d), p.id, wn);
       return;
     }
     a += (Math.random() - 0.5) * W.spread * 2;
-    const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, W.range, L, wd.floorAt(x, y, L) + B.EYE);   // kum tepesi/çuval üstünden atış
+    const r = trace(room, p, x, y, a, W.range);
+    fx(room, { t: 'shot', id: p.id, x, y, ex: r.ex, ey: r.ey, w: wn, hit: r.best ? r.best.id : null, L: p.L || 0 });
+    if (r.best) damage(room, r.best, W.dmg, p.id, wn);
+  }
+  function trace(room, p, x, y, a, range) {   // tek ışın: duvara/araziye kadar, yoldaki ilk görünen düşman
+    const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, range, L, wd.floorAt(x, y, L) + B.EYE);   // kum tepesi/çuval üstünden atış
     let best = null, bd = wall.d;
     const dx = Math.cos(a), dy = Math.sin(a);
     for (const v of list(room)) {
@@ -175,8 +186,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
         if (vis === 4 || (vis > 0 && Math.random() < vis / 4)) { bd = t; best = v; }
       }
     }
-    fx(room, { t: 'shot', id: p.id, x, y, ex: x + dx * bd, ey: y + dy * bd, w: wn, hit: best ? best.id : null, L });
-    if (best) damage(room, best, W.dmg, p.id, wn);
+    return { best, bd, ex: x + dx * bd, ey: y + dy * bd };
   }
 
   // ---------- botlar ----------
@@ -215,7 +225,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
       if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y, p.L || 0, v.L || 0)) { fd = d; foe = v; }
     }
     let goal = near;
-    const melee = p.w === 'kilic';
+    const melee = false;   // yakın dövüş silahı yok (kılıç yerine çifte geldi)
     if (foe) {
       const want = Math.atan2(foe.y - p.y, foe.x - p.x), da = angDiff(want, p.a);
       p.a += Math.max(-L.turn * dt, Math.min(L.turn * dt, da));
