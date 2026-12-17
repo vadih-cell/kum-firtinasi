@@ -3,7 +3,7 @@ const B = require('./public/bunker/bshared.js');
 const crypto = require('crypto');
 const GRACE = 90000;   // bağlantısı kopan oyuncunun yeri bu kadar tutulur (uygulama değiştirip dönünce kaldığı yerden devam)
 
-module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats }) {
+module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats, VER }) {
   const nsp = io.of('/bunker');
   const rooms = new Map();
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -308,6 +308,7 @@ module.exports = function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOS
   }, 50);
 
   nsp.on('connection', (socket) => {
+    if (VER) socket.emit('ver', VER);   // açık kalmış eski sürüm uygulama kendini yenilesin
     const roomOf = () => rooms.get(socket.data.room);
     const me = () => { const r = roomOf(); return r && r.players.get(socket.id); };
     const join = (room, nick, dev) => {

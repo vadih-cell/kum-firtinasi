@@ -423,7 +423,7 @@ function swordHit(room, p) {
 const BOT_ACT = { fire: (room, p, as) => fire(room, p, as), sword: swordHit };
 
 const stats = require('./stats.js')();   // oyuncu istatistikleri (admin uygulaması)
-const bunkerApi = require('./bunker-server.js')(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats }); // Bedouin Bunker (/bunker)
+const bunkerApi = require('./bunker-server.js')(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats, VER }); // Bedouin Bunker (/bunker)
 
 // Admin uygulaması (/admin): kim ne kadar oynadı, öldürme/ölüm. Sadece yönetici şifresiyle; yanlış denemeler yavaşlatılır.
 const tries = new Map();

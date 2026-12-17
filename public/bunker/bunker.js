@@ -1,5 +1,6 @@
 (() => {
-  const { WEAPONS, TEAMS, CHARS, SPEED } = BB;
+  const MYVER = ((document.currentScript && document.currentScript.src.match(/[?&]v=([^&]+)/)) || [])[1] || '';
+  const { TEAMS, CHARS, SPEED } = BB, WEAPONS = new Proxy(BB.WEAPONS, { get: (o, k) => o[k] || o.tufek });   // bilinmeyen silah adı oyunu çökertmesin
   let WLD = BB.WORLDS.kamp, N = WLD.N, GRID = WLD.GRID, DECOR = WLD.DECOR;   // seçili dünya (lobiden gelir)
   const $ = (id) => document.getElementById(id);
   const RW = 320, RH = 180, FOV = 1.15, PLANE = Math.tan(FOV / 2);
@@ -639,12 +640,20 @@
       const p = P(e.id); p.alive = false;
       if (e.id === myId) { me.alive = false; me.mount = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
       SFX.die();
-      const kp = players.get(e.by), w = WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : {});
+      const kp = players.get(e.by), w = BB.WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : {});
       const model = kp ? w.models && w.models[kp.team === 'B' ? 1 : 0] : '';
       feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
   });
   socket.on('disconnect', () => { if (myId) { RES.touch(); msg = { text: 'Bağlantı koptu', sub: 'Yeniden bağlanılıyor…', color: '#ff8a7a', until: Infinity }; } });
+  // Yeni sürüm yayınlandıysa açık kalmış eski uygulama yeni sunucuyla çalışmaya çalışıp bozulmasın: bir kez kendini yenile
+  socket.on('ver', (v) => {
+    if (!MYVER || v === MYVER) return;
+    let done = ''; try { done = sessionStorage.getItem('bb_reload') || ''; } catch (e) {}
+    if (done === v) return;
+    try { sessionStorage.setItem('bb_reload', v); } catch (e) {}
+    location.reload();
+  });
   socket.on('connect', () => {
     const r = RES.get(); if (!r) { if (myId) backToMenu('Bağlantı koptu, tekrar katıl.'); return; }
     socket.emit('resume', { token: r.token }, (res) => {
