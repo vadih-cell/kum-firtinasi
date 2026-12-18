@@ -363,7 +363,53 @@
   };
 
   // ============ DURUM + AĞ ============
-  const socket = io('/bunker', { transports: ['websocket', 'polling'], reconnectionDelay: 400, reconnectionDelayMax: 2000 });
+  // İki yol: online oda sunucuyla (socket.io); botlu oyun telefonda, ayrı iş parçacığında (bworker.js) — internet gerekmez, gecikme yok
+  const net = typeof io === 'function' ? io('/bunker', { transports: ['websocket', 'polling'], reconnectionDelay: 400, reconnectionDelayMax: 2000 }) : null;
+  let loc = null, ackN = 0, needReload = '';
+  const HND = new Map(), ACKS = new Map();
+  const socket = {
+    get connected() { return loc ? true : !!(net && net.connected); },
+    on(ev, fn) {
+      if (!HND.has(ev)) HND.set(ev, []); HND.get(ev).push(fn);
+      if (net) net.on(ev, (...a) => { if (!loc) fn(...a); });   // botlu oyundayken sunucudan gelenler (bağlantı koptu vb.) oyuna karışmaz
+    },
+    emit(ev, d, cb) {
+      if (loc) { const m = { ev, d }; if (cb) { m.ack = ++ackN; ACKS.set(m.ack, cb); } loc.postMessage(m); }
+      else if (net) { if (cb) net.emit(ev, d, cb); else net.emit(ev, d); }
+    },
+    volatile: { emit(ev, d) { if (loc) loc.postMessage({ ev, d }); else if (net) net.volatile.emit(ev, d); } },
+    connect() { if (net) net.connect(); },
+  };
+  function startLocal(boss) {
+    stopLocal();
+    loc = new Worker('bworker.js' + (MYVER ? '?v=' + MYVER : ''));
+    loc.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.ack) { const f = ACKS.get(m.ack); ACKS.delete(m.ack); if (f) f(m.r); }
+      else if (m.stats) addPend(m.stats);
+      else for (const f of HND.get(m.ev) || []) f(m.d);
+    };
+    loc.onerror = (e) => console.error('botlu oyun:', e.message);
+    loc.postMessage({ init: 1, boss: !!boss });
+  }
+  function stopLocal() { if (loc) { loc.terminate(); loc = null; ACKS.clear(); } }
+  // İnternetsiz oynanan maçların süre/öldürme/ölüm sayıları telefonda birikir, internet gelince sunucuya gider
+  const PEND = 'bb_pend', PK = ['ms', 'k', 'd', 'm'];
+  const getPend = () => { let p = null; try { p = JSON.parse(store.get(PEND) || 'null'); } catch (e) {} return p && typeof p === 'object' ? p : { ms: 0, k: 0, d: 0, m: 0 }; };
+  function addPend(s, sign = 1) { const p = getPend(); for (const k of PK) p[k] = Math.max(0, (p[k] || 0) + sign * (s[k] || 0)); store.set(PEND, JSON.stringify(p)); }
+  function sendPend() {
+    const nick = store.get('kf_nick'), p = getPend();
+    if (!net || !net.connected || !nick || !PK.some((k) => p[k] > 0)) return;
+    net.emit('soloStats', Object.assign({ nick, dev: DEVID }, p), (r) => { if (r && r.ok) addPend(p, -1); });
+  }
+  if (net) { net.on('connect', () => setTimeout(sendPend, 1500)); setInterval(sendPend, 30000); }
+  // İnternetsiz açılış için oyunun dosyalarını telefona kaydet (servis çalışanı internet yokken bunları açar)
+  if (net && 'caches' in window) setTimeout(() => {
+    const v = MYVER ? '?v=' + MYVER : '';
+    const urls = [location.pathname, 'bshared.js' + v, 'bunker.js' + v, 'bserver.js' + v, 'bworker.js' + v, '/socket.io/socket.io.js', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png',
+      ...['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB'].map((k) => 'fp/fp_' + k + '.png?v=4')];
+    caches.open('bb-oyun').then((c) => Promise.all(urls.map((u) => c.match(u).then((hit) => hit && u !== location.pathname ? null : fetch(u, { cache: 'no-cache' }).then((r) => (r.ok ? c.put(u, r) : null))).catch(() => {})))).catch(() => {});
+  }, 4000);
   // Uygulama değiştirip dönünce: jetonla eski yerine geri oturur (sunucu 90 sn bekler)
   const RES = {
     get() { try { const r = JSON.parse(localStorage.getItem('bb_res') || 'null'); return r && Date.now() - r.t < 85000 ? r : null; } catch (e) { return null; } },
@@ -411,18 +457,49 @@
   const paintWorldPick = () => { for (const b of document.querySelectorAll('#worldPick button')) b.classList.toggle('sel', b.dataset.w === soloWorld); };
   for (const b of document.querySelectorAll('#worldPick button')) b.onclick = () => { soloWorld = b.dataset.w; store.set('kf_world', soloWorld); paintWorldPick(); };
   paintWorldPick();
-  function go(solo) {
+  // Yönetici şifresi telefonda da tanınır (internetsizken): sadece özeti karşılaştırılır, şifre ekranda hiç görünmez
+  const ADMIN_HASH = 'be1ddb345d6f237c0d5f9634044af59ef9439b05a569f631fe5785e28e591411';
+  async function isAdminPass(n) {
+    try {
+      if (!n || n.length >= 60 || !(window.crypto && crypto.subtle)) return false;
+      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(n.trim().toLowerCase()));
+      return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, '0')).join('') === ADMIN_HASH;
+    } catch (e) { return false; }
+  }
+  async function localId(nick) {
+    if (await isAdminPass(nick)) return { nick: 'Keserci', boss: true };
+    const shown = store.get('kf_nick') === nick && store.get('kf_shown');
+    if (shown && shown !== 'Keserci') return { nick: shown, boss: false };
+    const c = nick.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi';
+    return { nick: /^keserc[iı]/.test(c.toLocaleLowerCase('tr')) ? 'Bedevi' : c, boss: false };
+  }
+  let waitNet = false;
+  async function go(solo) {
     audio();
     const nick = $('nick').value.trim();
-    $('err').textContent = 'Bağlanıyor…';
+    if (!solo && (!net || !net.connected)) {   // online oda internet ister; botlu oyun istemez
+      if (waitNet) return;
+      $('err').textContent = 'Sunucuya bağlanılıyor…';
+      if (!net || navigator.onLine === false) { $('err').textContent = 'İnternet yok. Botlarla Oyna internetsiz de çalışır.'; return; }
+      waitNet = true;
+      const ok = () => { clearTimeout(t); waitNet = false; go(false); };
+      const t = setTimeout(() => { net.off('connect', ok); waitNet = false; $('err').textContent = 'Sunucuya ulaşılamadı (internet yok ya da sunucu uyanıyor). Botlarla Oyna internetsiz de çalışır.'; }, 25000);
+      net.once('connect', ok);
+      return;
+    }
+    $('err').textContent = solo ? '' : 'Bağlanıyor…';
+    snapOff = null;
     const done = (r) => {
-      if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; return; }
-      $('err').textContent = ''; myId = r.id; roomCode = r.code; RES.set(r.token, !solo); if (r.nick) store.set('kf_shown', r.nick); if (r.boss) store.set('kf_boss', '1'); else store.del('kf_boss'); paintBoss();
+      if (!r || r.err) { const m = (r && r.err) || 'Bağlanamadı, tekrar dene.'; if (r && r.name) step(1); $('err').textContent = m; if (solo) stopLocal(); return; }
+      $('err').textContent = ''; myId = r.id; roomCode = r.code;
+      if (!solo) { RES.set(r.token, true); if (r.nick) store.set('kf_shown', r.nick); }
+      if (r.boss) store.set('kf_boss', '1'); else store.del('kf_boss'); paintBoss();
       if (solo) { tryFull(); socket.emit('world', { id: isBoss() && bossUI ? soloWorld : 'kamp' }); socket.emit('choose', { team: 'A' });   // botlu oda Çöl Kampı ile açılır (menüde harita seçimi sadece 🛡️ açıkken)   // kurulum ekranı: botları, karakteri, silahı seç, sonra Başlat
         for (let i = 0; i < BB.TEAM_MAX - 1; i++) socket.emit('addBot', { team: 'A' });   // 10'a 10: sen + 9 bot, karşıda 10 bot
         for (let i = 0; i < BB.TEAM_MAX; i++) socket.emit('addBot', { team: 'B' }); }
     };
-    if (solo) socket.emit('create', { nick, dev: DEVID }, done); else socket.emit('join', { code: 'ONLINE', nick, dev: DEVID }, done);
+    if (solo) { const id = await localId(nick); startLocal(id.boss); socket.emit('create', { nick: id.nick, dev: DEVID }, done); }
+    else socket.emit('join', { code: 'ONLINE', nick, dev: DEVID }, done);
   }
   $('btnNext').onclick = next; $('btnBack').onclick = () => step(1);
   if (store.get('kf_nick')) step(2);   // bu telefonun ismi kayıtlı: isim sorulmaz, doğrudan oyun seçimine
@@ -498,13 +575,14 @@
     $('statsScr').hidden = false; $('stNote').textContent = 'Yükleniyor…'; $('stMe').textContent = ''; $('stList').textContent = '';
     try {
       const r = await fetch('/api/bunker/stats/public?dev=' + encodeURIComponent(DEVID), { cache: 'no-store' }), d = await r.json();
-      const me = d.me || { ms: 0, kills: 0, deaths: 0 };
+      const me = Object.assign({ ms: 0, kills: 0, deaths: 0 }, d.me), pd = getPend();   // henüz gönderilmemiş internetsiz maçlar da sayılır
+      me.ms += pd.ms || 0; me.kills += pd.k || 0; me.deaths += pd.d || 0; sendPend();
       for (const [v, k] of [[durTxt(me.ms), '⏱ oynama'], [me.kills, '⚔ öldürme'], [me.deaths, '☠ ölüm']]) { const c = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small'); b.textContent = v; s.textContent = k; c.append(b, s); $('stMe').append(c); }
       const row = (cells, cls) => { const r0 = document.createElement('div'); r0.className = 'strow' + (cls ? ' ' + cls : ''); for (const t of cells) { const sp = document.createElement('span'); sp.textContent = t; r0.append(sp); } $('stList').append(r0); };
       row(['', 'İsim', 'Süre', '⚔', '☠'], 'head');
       d.players.forEach((p, i) => row([i + 1, p.nick, durTxt(p.ms), p.kills, p.deaths], p.mine ? 'mine' : ''));
       $('stNote').textContent = (d.players.length ? 'Maçta geçen süre sayılır; botlarla oynanan maçlar da dahil.' : 'Henüz kimse maç oynamadı.') + (d.persistent ? '' : ' (Sunucu yeniden başlayınca sıfırlanır.)');
-    } catch (e) { $('stNote').textContent = 'Bağlanamadı, tekrar dene.'; }
+    } catch (e) { $('stNote').textContent = 'İnternet yok. İnternetsiz oynadığın maçlar internet gelince eklenir.'; }
   }
   $('btnStats').onclick = openStats; $('btnStats2').onclick = openStats; $('btnStatsClose').onclick = () => { $('statsScr').hidden = true; };
   function renderLobby() {
@@ -647,13 +725,13 @@
   });
   socket.on('disconnect', () => { if (myId) { RES.touch(); msg = { text: 'Bağlantı koptu', sub: 'Yeniden bağlanılıyor…', color: '#ff8a7a', until: Infinity }; } });
   // Yeni sürüm yayınlandıysa açık kalmış eski uygulama yeni sunucuyla çalışmaya çalışıp bozulmasın: bir kez kendini yenile
-  socket.on('ver', (v) => {
-    if (!MYVER || v === MYVER) return;
+  const reloadFor = (v) => {
     let done = ''; try { done = sessionStorage.getItem('bb_reload') || ''; } catch (e) {}
     if (done === v) return;
     try { sessionStorage.setItem('bb_reload', v); } catch (e) {}
     location.reload();
-  });
+  };
+  if (net) net.on('ver', (v) => { if (!MYVER || v === MYVER) return; if (loc) needReload = v; else reloadFor(v); });   // botlu oyun bitince yenilenir
   socket.on('connect', () => {
     const r = RES.get(); if (!r) { if (myId) backToMenu('Bağlantı koptu, tekrar katıl.'); return; }
     socket.emit('resume', { token: r.token }, (res) => {
@@ -671,6 +749,8 @@
   });
   // odadan çıkıp menüye dön (Geri / Çık / bağlantı kurtarılamazsa)
   function backToMenu(err) {
+    stopLocal(); snapOff = null; paused = false; $('pauseScr').hidden = true;
+    if (needReload) { const v = needReload; needReload = ''; reloadFor(v); }
     myId = null; roomCode = null; lobby = null; phase = 'lobby'; lastPhase = 'lobby'; players.clear(); msg = null;
     Object.assign(me, { alive: false, inRound: false });
     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
@@ -780,7 +860,7 @@
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
       if (W.mag) { me.shots = (me.shots || 0) + 1; if (me.shots >= W.mag) { setTimeout(SFX.kir, 330); setTimeout(SFX.kir, W.reload - 250); } }
       const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
-      socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000 });
+      socket.emit('fire', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(shotA * 1000) / 1000, vt: snapOff === null ? undefined : Math.round(performance.now() - 100 - snapOff) });   // vt: ekranda gördüğün an (sunucu hedefleri oraya geri sarar)
       const pw = mgM ? 'mitralyoz' : (myP() || {}).w || 'tufek';
       (SFX[pw] || SFX.tabanca)(1); if (pw === 'tufek') setTimeout(SFX.bolt, 380); if (pw === 'tekatim') setTimeout(SFX.bolt, 900);
       shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' || pw === 'mitralyoz' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);

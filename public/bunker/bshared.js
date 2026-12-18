@@ -650,7 +650,7 @@
     makineli: { name: 'Makineli', models: ['Lewis', 'MG 08/15'], dmg: 14, cd: 125, range: 18, spread: 0.07, speed: 0.8, auto: true },
     tekatim: { name: 'Tek Atımlık', models: ['Martini-Henry', 'Peabody-Martini'], dmg: 100, cd: 2300, range: 32, spread: 0.004, speed: 0.95 },
     // çifte: yan yana iki namlulu av tüfeği; her atışta 8 saçma (yakında çok güçlü, uzakta zayıf), iki atış sonra doldurma
-    cifte: { name: 'Çifte', models: ['W&S çifte', 'Belçika çiftesi'], dmg: 13, pellets: 8, cd: 260, mag: 2, reload: 1700, range: 10, spread: 0.075, speed: 1.05 },
+    cifte: { name: 'Çifte', models: ['W&S çifte', 'Belçika çiftesi'], dmg: 14, pellets: 8, cd: 260, mag: 2, reload: 1500, range: 15, fall: 0.65, spread: 0.055, speed: 1.05 },
   };
   // sabit mitralyöz (Maxim): sadece yuvasına geçince
   const MG = { name: 'Mitralyöz', models: ['Maxim', 'Maxim'], dmg: 20, cd: 95, range: 32, spread: 0.022, speed: 0, auto: true };
