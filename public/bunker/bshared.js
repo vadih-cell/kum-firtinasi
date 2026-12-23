@@ -630,8 +630,10 @@
     }
     for (const [X, Y, k, L] of def.decor) DECOR.push({ ...at(X, Y), k, L });
     const LAMPS = DECOR.filter((d) => d.k === 'lamba');
+    // Sahra topları: haritadaki top yerleri; namlu karşı üsse bakar
+    const GUNS = DECOR.filter((d) => d.k === 'top').map((d) => ({ x: d.x, y: d.y, L: d.L || 0, a: d.y > N / 2 ? -Math.PI / 2 : Math.PI / 2 }));
     return { id: def.id, name: def.name, layered: true, N, G, GRID: G[0], F, C, R, SM, BLK, OPQ, STAIR, HF, HR, HW, INF, hfAt, hmap: def.hmap, SLOPE, CLIMB,
-      MGS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
+      MGS, GUNS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
       cell, solid, floorAt, ceilAt, castRay, los, los3, sees, move, walk, bfs };
   }
 
@@ -680,12 +682,15 @@
     osmanli: { name: 'Osmanlı askeri', team: 'B', role: true, w: ['tufek', 'tufek', 'tufek', 'makineli'] },
     cerkes: { name: 'Çerkes', team: 'B', role: true, w: ['tabanca', 'cifte', 'tufek'] },
   };
+  // Sahra topu (1 birim ≈ 1 metre): yüksek patlayıcı mermi ~2,5 m içinde öldürür, ~11 m'ye kadar parça yarası; siper/duvar arkası büyük ölçüde korur.
+  // Atış hızı gerçekte dakikada 4-8 (seri atışta daha fazla); burada ~4 sn'de bir. Uçuş süresi oynanabilirlik için kısaltılmış kavis.
+  const GUN = { name: 'Sahra topu', models: ['QF 18-pounder', 'Krupp 7,5 cm'], cd: 4000, minR: 12, maxR: 75, trav: 0.7, kill: 2.5, radius: 11, dmg: 180 };
   // 30 kişilik takımda kaç kişi hangi rolde (Lawrence ve Kuşçubaşı tek)
   const ROLES = { A: [['lawrence', 1], ['ingiliz', 10], ['hintli', 7], ['bedevi', 9], ['seyh', 3]], B: [['kuscubasi', 1], ['osmanli', 16], ['cerkes', 7], ['bedevi', 6]] };
   const BIG_TEAM = 30;
   const TEAM_MAX = TEAM_SIZE, WIN_ROUNDS = 4, ROUND_TIME = 150000, MAX_HP = 100;
   const SPEED = { walk: 2.3, run: 3.9 };
 
-  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, WEAPONS, TEAMS, CHARS, ROLES, BIG_TEAM, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
+  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, GUN, WEAPONS, TEAMS, CHARS, ROLES, BIG_TEAM, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BB = api;
 })(this);

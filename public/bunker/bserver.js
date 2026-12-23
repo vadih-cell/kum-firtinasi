@@ -76,7 +76,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   }
   const NICK_TAKEN = 'Bu isim başka bir telefona ait, başka bir isim seç.';
   function resetToLobby(room) {
-    room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 }; room.autoAt = 0; room.backAt = 0; room.paused = false;
+    room.phase = 'lobby'; room.round = 0; room.score = { A: 0, B: 0 }; room.autoAt = 0; room.backAt = 0; room.paused = false; room.shells = [];
     for (const p of list(room)) { p.alive = false; p.inRound = false; }
   }
   // Bir takım boşsa diğerinden oyuncu kaydır (Lawrence/Kuşçubaşı karşı tarafa geçerse bedevi olur)
@@ -152,7 +152,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     startRound(room);
   }
   function startRound(room) {
-    room.round++; room.paused = false;
+    room.round++; room.paused = false; room.shells = [];
     const now = Date.now();
     const spawned = {};
     for (const t of ['A', 'B']) {
@@ -161,7 +161,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         const s = sp[i % sp.length];
         const face = WD(room).FACE ? WD(room).FACE[t] : t === 'A' ? 0 : Math.PI;
         Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0, shots: 0, hist: null });
-        p.mount = null;
+        p.mount = null; p.gun = null; p.gunLast = 0;
         if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
         spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
       });
@@ -184,11 +184,23 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     v.hp -= dmg;
     fx(room, { t: 'hit', id: v.id, by, dmg });
     if (v.hp <= 0) {
-      v.alive = false; v.hp = 0; v.mount = null; fx(room, { t: 'die', id: v.id, by, w });
+      v.alive = false; v.hp = 0; v.mount = null; v.gun = null; fx(room, { t: 'die', id: v.id, by, w });
       if (stats) { if (att && !att.bot && att.team !== v.team) stats.kill(att); if (!v.bot) stats.death(v); }   // admin istatistikleri
     }
   }
 
+  // Sahra topu mermisi düştü: patlama; yakındakilere uzaklığa göre hasar, arada siper kenarı/duvar varsa parçaların çoğu tutulur. Arazi zarar görmez.
+  function explode(room, s) {
+    const wd = WD(room), G = B.GUN, zb = wd.floorAt(s.x, s.y, 0);
+    fx(room, { t: 'boom', x: Math.round(s.x * 100) / 100, y: Math.round(s.y * 100) / 100 });
+    for (const v of list(room)) {
+      if (!v.alive || (v.L || 0) !== 0) continue;   // yer altındakilere işlemez
+      const d = Math.hypot(v.x - s.x, v.y - s.y); if (d > G.radius) continue;
+      let k = d <= G.kill ? 1 : Math.pow(1 - (d - G.kill) / (G.radius - G.kill), 1.4);
+      if (d > 1.2 && !wd.los3(s.x, s.y, zb + 0.35, v.x, v.y, wd.floorAt(v.x, v.y, 0) + 0.6, 0)) k *= 0.2;
+      const dmg = Math.round(G.dmg * k); if (dmg >= 3) damage(room, v, dmg, s.by, 'sahra');
+    }
+  }
   // Konum geçmişi: her snap anında herkesin yeri (son ~0,8 sn). Atış gelince hedefler atanın ekranda gördüğü ana geri sarılır.
   function posAt(v, vt) {
     const h = v.hist; if (!h || !h.length) return v;
@@ -351,6 +363,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         continue;
       }
       if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
+      if (room.shells && room.shells.length) for (let i = room.shells.length - 1; i >= 0; i--) if (now >= room.shells[i].at) { const s0 = room.shells[i]; room.shells.splice(i, 1); if (room.phase === 'playing') explode(room, s0); }
       if (room.phase === 'playing') {
         for (const p of list(room)) if (p.bot && p.alive) botThink(room, p, 0.05, now);
         const aliveA = list(room).filter((p) => p.inRound && p.alive && p.team === 'A').length;
@@ -389,7 +402,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick), dev = devOf(d);
       if (!admin && !claimNick(nick, dev)) return cb({ err: NICK_TAKEN, name: true });
       const code = newCode();
-      const room = newRoom(code); room.solo = true; room.boss = !!admin; // botlarla oynamak için özel oda (boss: yöneticinin odası)
+      const room = newRoom(code); room.shells = []; room.solo = true; room.boss = !!admin; // botlarla oynamak için özel oda (boss: yöneticinin odası)
       const p = join(room, nick, dev);
       room.adminId = socket.id;
       cb({ ok: true, id: socket.id, code, admin: true, solo: true, boss: admin, token: p.token, nick: p.nick });
@@ -453,12 +466,13 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const room = roomOf(); if (!room || !room.solo || room.adminId !== socket.id || !INMATCH[room.phase]) return;
       const now = Date.now();
       if (d && d.on && !room.paused) { room.paused = true; room.pausedAt = now; }
-      else if (!(d && d.on) && room.paused) { const dt = now - room.pausedAt; room.phaseEnd += dt; room.roundEnd += dt; room.paused = false; }
+      else if (!(d && d.on) && room.paused) { const dt = now - room.pausedAt; room.phaseEnd += dt; room.roundEnd += dt; room.paused = false; for (const s0 of room.shells || []) s0.at += dt; }
       nsp.to(room.code).emit('paused', { on: !!room.paused });
     });
     socket.on('st', (d) => {
       const p = me(); if (!p || !p.alive || !d || (roomOf() || {}).paused) return;
       if (p.mount != null) { const m = WD(roomOf()).MGS[p.mount]; if (m) p.a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(num(d.a, p.a), m.a))); p.mv = 0; return; }
+      if (p.gun != null) { const g = (WD(roomOf()).GUNS || [])[p.gun]; if (g) p.a = g.a + Math.max(-B.GUN.trav, Math.min(B.GUN.trav, angDiff(num(d.a, p.a), g.a))); p.mv = 0; return; }   // topta yürünmez
       const x = num(d.x, p.x), y = num(d.y, p.y), wd = WD(roomOf() || {});
       let L = p.L || 0;
       const onStair = (qx, qy) => qx >= 0 && qy >= 0 && qx < wd.N && qy < wd.N && wd.STAIR[L][Math.floor(qy) * wd.N + Math.floor(qx)];
@@ -484,6 +498,29 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       cb({ ok: true, x: p.x, y: p.y, a: p.a });
     });
     socket.on('unmount', () => { const p = me(); if (p) p.mount = null; });
+    // Sahra topu (şimdilik sadece Cephe 30'a 30): topa geç, yön + menzil ver, ateşle
+    socket.on('gunMount', (d, cb) => {
+      const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
+      const G = WD(room).GUNS || [], i = Math.round(num(d && d.i, -1)), g = G[i];
+      if (!ext(room) || !g || !p.alive || room.paused || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - g.x, p.y - g.y) > 1.8 || (g.L || 0) !== (p.L || 0)) return cb({ err: 1 });
+      if (list(room).some((o) => o !== p && o.alive && o.gun === i)) return cb({ err: 'dolu' });
+      p.gun = i; p.mount = null; p.x = g.x - Math.cos(g.a) * 0.95; p.y = g.y - Math.sin(g.a) * 0.95; p.a = g.a;
+      cb({ ok: true, x: p.x, y: p.y, a: p.a });
+    });
+    socket.on('gunLeave', () => { const p = me(); if (p) p.gun = null; });
+    socket.on('gunFire', (d) => {
+      const room = roomOf(), p = me(); if (!room || !p || !d || room.paused || p.gun == null || !p.alive || room.phase !== 'playing') return;
+      const G = B.GUN, g = (WD(room).GUNS || [])[p.gun], now = Date.now(); if (!g || now - (p.gunLast || 0) < G.cd * 0.9) return;
+      p.gunLast = now;
+      const a = g.a + Math.max(-G.trav, Math.min(G.trav, angDiff(num(d.a, g.a), g.a)));
+      let r = Math.max(G.minR, Math.min(G.maxR, num(d.r, 30)));
+      r += (Math.random() + Math.random() - 1) * (0.8 + r * 0.03);   // dağılım: menzil hatası
+      const side = (Math.random() + Math.random() - 1) * (0.4 + r * 0.012), N = WD(room).N;
+      const ix = Math.max(1, Math.min(N - 1, g.x + Math.cos(a) * r - Math.sin(a) * side)), iy = Math.max(1, Math.min(N - 1, g.y + Math.sin(a) * r + Math.cos(a) * side));
+      const T = Math.round(450 + r * 13);
+      (room.shells || (room.shells = [])).push({ at: now + T, x: ix, y: iy, by: p.id });
+      fx(room, { t: 'gun', id: p.id, i: p.gun, x: Math.round(g.x * 100) / 100, y: Math.round(g.y * 100) / 100, ex: Math.round(ix * 100) / 100, ey: Math.round(iy * 100) / 100, T });
+    });
     socket.on('liveBot', () => {   // Deneme Alanı: oyun sürerken admin düşman takımına bot ekler
       const room = roomOf(), p = me();
       if (!room || !p || room.adminId !== socket.id || !WD(room).liveBots || !['countdown', 'playing'].includes(room.phase)) return;

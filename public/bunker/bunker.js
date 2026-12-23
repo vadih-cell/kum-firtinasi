@@ -266,6 +266,23 @@
       R('#3a3028', 7, 0, 2, 3); R('#4a3c30', 4, 3, 8, 2); R('rgba(255,214,120,0.55)', 3, 5, 10, 11); R('#fff2b0', 7, 9, 2, 4); R('#ffc860', 6, 10, 4, 2);
       R('#4a3c30', 3, 5, 1, 11); R('#4a3c30', 12, 5, 1, 11); R('#5a4a3a', 2, 16, 12, 4); R('#7a6650', 2, 16, 12, 1); R('#3a3028', 2, 20, 12, 1); }) },
   };
+  // Sahra topu: mermi, patlama ateşi, yerde yanan alev, duman (yarı saydamlık piksel piksel seyreltmeyle)
+  const BOOM = {
+    shell: canvasTex(6, 4, (g) => { g.fillStyle = '#2a2420'; g.fillRect(0, 1, 6, 2); g.fillRect(1, 0, 4, 4); g.fillStyle = '#6a5a4a'; g.fillRect(1, 1, 2, 1); }),
+    fire: [0, 1, 2].map((f) => canvasTex(24, 24, (g) => {
+      for (let i = 0; i < 90; i++) { const a = rand() * 6.3, r = rand() * (8 + f * 1.5), x = 12 + Math.cos(a) * r, y = 13 + Math.sin(a) * r * 0.85; g.fillStyle = r < 4 ? '#fff6c0' : r < 7 ? '#ffc040' : r < 9.5 ? '#f07020' : '#b03a10'; g.fillRect(x | 0, y | 0, 2, 2); }
+    })),
+    flame: [0, 1].map((f) => canvasTex(10, 14, (g) => {
+      const P = (c, pts) => { g.fillStyle = c; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); };
+      P('#d0401a', [1, 14, 9, 14, 8, 6, 6 + f, 1, 4, 5, 2 - f, 2]); P('#ffa030', [3, 14, 8, 14, 7, 8, 5, 3 + f, 3, 8]); P('#fff0a0', [4, 14, 6, 14, 6, 10, 5, 7]);
+    })),
+    smoke: ['#5a5450', '#8a847c', '#b4aca0'].map((c) => canvasTex(20, 20, (g) => {
+      for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) { const d = Math.hypot(x - 10, y - 10) + rand() * 3; if (d < 9 && ((x + y) % 2 === 0 || d < 5)) { g.fillStyle = d < 4 ? c : c; g.fillRect(x, y, 1, 1); } }
+    })),
+    dirt: canvasTex(4, 4, (g) => { g.fillStyle = '#7a5a34'; g.fillRect(0, 0, 3, 3); g.fillStyle = '#a07a48'; g.fillRect(1, 1, 2, 2); }),
+    mark: canvasTex(16, 16, (g) => { g.strokeStyle = '#ff3a2a'; g.lineWidth = 2; g.beginPath(); g.arc(8, 8, 6, 0, 7); g.stroke(); g.fillStyle = '#ff3a2a'; g.fillRect(7, 2, 2, 12); g.fillRect(2, 7, 12, 2); }),
+  };
+  const shells = [], blasts = [];
   const PUFF = { sand: canvasTex(8, 8, (g) => { g.fillStyle = '#e8c890'; g.beginPath(); g.arc(4, 4, 3.5, 0, 7); g.fill(); g.fillStyle = '#f6e0b0'; g.fillRect(2, 2, 2, 2); }),
     blood: canvasTex(8, 8, (g) => { g.fillStyle = '#a82a2a'; g.beginPath(); g.arc(4, 4, 3, 0, 7); g.fill(); g.fillStyle = '#d84a3a'; g.fillRect(3, 2, 2, 2); }) };
 
@@ -369,6 +386,8 @@
   function snd(dur, f, type, vol, f2) { if (muted || !ac) return; const t = ac.currentTime, s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(fl).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur + 0.02); }
   function tone(f0, f1, dur, type, vol) { if (muted || !ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02); }
   const SFX = {
+    top: (v) => { snd(1.3, 700, 'lowpass', 0.95 * v, 50); tone(90, 28, 0.7, 'sine', 0.55 * v); },
+    patla: (v) => { snd(1.8, 1100, 'lowpass', 1.0 * v, 45); tone(70, 22, 1.0, 'sine', 0.65 * v); snd(0.5, 3000, 'highpass', 0.25 * v, 900); },
     tufek: (v) => { snd(0.5, 2200, 'lowpass', 0.6 * v, 180); tone(200, 50, 0.2, 'sawtooth', 0.1 * v); },
     tabanca: (v) => { snd(0.2, 2600, 'lowpass', 0.4 * v, 400); tone(170, 60, 0.08, 'square', 0.08 * v); },
     kilic: (v) => snd(0.16, 1200, 'bandpass', 0.4 * v, 5000),
@@ -700,11 +719,11 @@
     if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = recv + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
   });
   socket.on('round', (r) => {
-    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0; me.shots = 0;
+    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0; me.shots = 0; shells.length = 0; blasts.length = 0; gunLast = -1e9;
     for (const [id, s] of Object.entries(r.spawns)) {
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
       p.L = s.L || 0;
-      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, eyeZ: null });
+      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, gun: null, eyeZ: null });
       else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); p.hb = []; }
     }
     if (!r.spawns[myId]) { me.alive = false; me.inRound = false; }
@@ -736,13 +755,22 @@
         const ang = Math.atan2(q[1] - e.y, q[0] - e.x);
         puffs.push({ L: e.L || 0, x: q[0] - Math.cos(ang) * 0.05, y: q[1] - Math.sin(ang) * 0.05, z: (e.pel ? 0.3 + Math.random() * 0.35 : 0.45 + Math.random() * 0.1), t: now, k: q[2] ? 'blood' : 'sand' });
       }
+    } else if (e.t === 'gun') {   // sahra topu ateşlendi: mermi kavis çizerek uçar
+      shells.push({ x0: e.x, y0: e.y, x1: e.ex, y1: e.ey, t0: now, T: e.T });
+      { const dl = Math.hypot(e.ex - e.x, e.ey - e.y) || 1; if (e.id !== myId) blasts.push({ x: e.x + (e.ex - e.x) / dl * 1.6, y: e.y + (e.ey - e.y) / dl * 1.6, t0: now, muzzle: true }); }   // kendi topunda ağız ateşi birinci şahıs çiziminde
+      if (e.id !== myId) SFX.top(clamp(1.3 - Math.hypot(e.x - me.x, e.y - me.y) / 60, 0.25, 1));
+    } else if (e.t === 'boom') {   // mermi düştü: ateş, toz, duman (arazi zarar görmez)
+      const d = Math.hypot(e.x - me.x, e.y - me.y);
+      blasts.push({ x: e.x, y: e.y, t0: now, seed: Math.random() * 100 });
+      for (let i = shells.length - 1; i >= 0; i--) if (Math.hypot(shells[i].x1 - e.x, shells[i].y1 - e.y) < 0.6) { shells.splice(i, 1); break; }
+      SFX.patla(clamp(1.25 - d / 50, 0.2, 1) * ((me.L || 0) === 0 ? 1 : 0.4)); shake = Math.max(shake, d < 18 ? 10 * (1 - d / 18) + 1 : 0);
     } else if (e.t === 'slash') { if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; SFX.kilic(0.7); } }
     else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } if (e.by === myId) { hitT = now; tone(1400, 1800, 0.05, 'square', 0.06); } }
     else if (e.t === 'die') {
       const p = P(e.id); p.alive = false;
-      if (e.id === myId) { me.alive = false; me.mount = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
+      if (e.id === myId) { me.alive = false; me.mount = null; me.gun = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
       SFX.die();
-      const kp = players.get(e.by), w = BB.WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : {});
+      const kp = players.get(e.by), w = BB.WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : e.w === 'sahra' ? BB.GUN : {});
       const model = kp ? w.models && w.models[kp.team === 'B' ? 1 : 0] : '';
       feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
@@ -867,6 +895,11 @@
     turnAcc = 0;
     const mgM = me.mount != null ? WLD.MGS[me.mount] : null;
     if (mgM) { fwd = 0; str = 0; me.a = mgM.a + clamp(angDiff(me.a, mgM.a), -1.3, 1.3); }   // yuvada: yürünmez, ±75° döner
+    const gunM = me.gun != null && WLD.GUNS ? WLD.GUNS[me.gun] : null;
+    if (gunM) {   // sahra topunda: ileri/geri = menzil, sağ/sol = yön (±40°)
+      if (!paused) { gunR = clamp(gunR + fwd * 16 * dt, BB.GUN.minR, BB.GUN.maxR); me.a += str * 0.7 * dt; }
+      fwd = 0; str = 0; me.a = gunM.a + clamp(angDiff(me.a, gunM.a), -BB.GUN.trav, BB.GUN.trav);
+    }
     const W = mgM ? BB.MG : WEAPONS[(myP() || {}).w || 'tufek'];
     const len = Math.hypot(fwd, str);
     me.moving = canMove && len > 0.05; me.running = me.moving && run && fwd > 0.3;
@@ -880,7 +913,13 @@
     if (W.auto) for (const lk of looks.values()) if (lk.fire && lk.moved < 14 && now - lk.t0 > 140) hold = true;
     const tap = now - tapFireAt < 260 || hold;
     if (W.mag && now - me.lastAtk >= W.reload) me.shots = 0;   // çifte: doldurma bitti
-    if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd && !(W.mag && (me.shots || 0) >= W.mag)) {
+    if (gunM) {
+      if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - gunLast >= BB.GUN.cd) {
+        gunLast = now; me.atkT = now; tapFireAt = -1e9;
+        socket.emit('gunFire', { a: Math.round(me.a * 1000) / 1000, r: Math.round(gunR * 10) / 10 });
+        SFX.top(1); shake = Math.max(shake, 9);
+      }
+    } else if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - me.lastAtk >= W.cd && !(W.mag && (me.shots || 0) >= W.mag)) {
       me.lastAtk = now; me.atkT = now; tapFireAt = -1e9;
       if (W.mag) { me.shots = (me.shots || 0) + 1; if (me.shots >= W.mag) { setTimeout(SFX.kir, 330); setTimeout(SFX.kir, W.reload - 250); } }
       const shotA = aimAssist((isTouch ? 1 : 0.35) * (W.auto ? 0.45 : 1));
@@ -912,22 +951,29 @@
       }
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].t > 350) puffs.splice(i, 1);
+    for (let i = shells.length - 1; i >= 0; i--) if (now - shells[i].t0 > shells[i].T + 300) shells.splice(i, 1);
+    for (let i = blasts.length - 1; i >= 0; i--) if (now - blasts[i].t0 > (blasts[i].muzzle ? 1500 : 5000)) blasts.splice(i, 1);
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
-    { const tz0 = WLD.floorAt(me.x, me.y, me.L || 0) + BB.EYE; me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
+    { const tz0 = WLD.floorAt(me.x, me.y, me.L || 0) + BB.EYE + (me.gun != null && me.alive ? 0.4 : 0); me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
     if (!paused) { phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000); }
     // mitralyöz yuvası: yakınındaysan "Mitralyöz" düğmesi, yuvadaysan "Bırak"
-    nearMG = -1;
-    if (me.alive && me.mount == null && (phase === 'playing' || phase === 'countdown')) WLD.MGS.forEach((m, i) => { if (Math.hypot(me.x - m.x, me.y - m.y) < 1.4 && (m.L || 0) === (me.L || 0)) nearMG = i; });
-    const mgTxt = me.mount != null ? '✋ Bırak' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
+    nearMG = -1; nearGun = -1;
+    if (me.alive && me.mount == null && me.gun == null && (phase === 'playing' || phase === 'countdown')) {
+      WLD.MGS.forEach((m, i) => { if (Math.hypot(me.x - m.x, me.y - m.y) < 1.4 && (m.L || 0) === (me.L || 0)) nearMG = i; });
+      if (lobby && lobby.big && WLD.GUNS) WLD.GUNS.forEach((g, i) => { if (Math.hypot(me.x - g.x, me.y - g.y) < 1.7 && (g.L || 0) === (me.L || 0)) nearGun = i; });
+    }
+    const mgTxt = me.mount != null || me.gun != null ? '✋ Bırak' : nearGun >= 0 ? '💥 Sahra topu' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
     if ($('btnMG').textContent !== mgTxt) $('btnMG').textContent = mgTxt;
     $('btnMG').hidden = !mgTxt;
     $('btnBot').hidden = !(WLD.liveBots && ctlOn() && (phase === 'playing' || phase === 'countdown'));
     $('btnPause').hidden = !canPause();
   }
-  let nearMG = -1;
+  let nearMG = -1, nearGun = -1, gunR = 35, gunLast = -1e9;
   function toggleMG() {
+    if (me.gun != null) { me.gun = null; socket.emit('gunLeave'); return; }
     if (me.mount != null) { me.mount = null; socket.emit('unmount'); return; }
+    if (nearGun >= 0) { const i = nearGun; socket.emit('gunMount', { i }, (r) => { if (r && r.ok) { me.gun = i; me.x = r.x; me.y = r.y; me.a = r.a; } }); return; }
     if (nearMG < 0) return;
     const i = nearMG;
     socket.emit('mount', { i }, (r) => { if (r && r.ok) { me.mount = i; me.x = r.x; me.y = r.y; me.a = r.a; } });
@@ -1607,7 +1653,24 @@
     }
     // sprite'lar
     const sprites = [];
-    for (const d of DECOR) if (!lay || (d.L || 0) === camL) sprites.push({ x: d.x, y: d.y, t: DEC[d.k].t, h: DEC[d.k].h, glow: DEC[d.k].glow, z: d.z });
+    const myGun = me.gun != null && me.alive && !cam.spec && WLD.GUNS ? WLD.GUNS[me.gun] : null;
+    for (const d of DECOR) if ((!lay || (d.L || 0) === camL) && !(myGun && d.k === 'top' && d.x === myGun.x && d.y === myGun.y)) sprites.push({ x: d.x, y: d.y, t: DEC[d.k].t, h: DEC[d.k].h, glow: DEC[d.k].glow, z: d.z });
+    if (!lay || camL === 0) {
+      for (const sh of shells) {   // uçan mermi: kavis (tepe noktası menzille artar)
+        const k = (now - sh.t0) / sh.T; if (k < 0 || k >= 1) continue;
+        const x = sh.x0 + (sh.x1 - sh.x0) * k, y = sh.y0 + (sh.y1 - sh.y0) * k, ap = Math.max(4, Math.hypot(sh.x1 - sh.x0, sh.y1 - sh.y0) * 0.22);
+        sprites.push({ x, y, t: BOOM.shell, h: 0.12, z: 0.5 + 4 * ap * k * (1 - k), glow: true });
+      }
+      for (const b of blasts) {
+        const age = now - b.t0;
+        if (b.muzzle) { if (age < 1400) sprites.push({ x: b.x, y: b.y, t: BOOM.smoke[age < 500 ? 1 : 2], h: 0.6 + age / 1200, z: 0.3 + age / 1400 }); if (age < 90) sprites.push({ x: b.x, y: b.y, t: BOOM.fire[0], h: 0.5, z: 0.25, glow: true }); continue; }
+        if (age < 450) sprites.push({ x: b.x, y: b.y, t: BOOM.fire[Math.min(2, (age / 150) | 0)], h: 0.9 + age / 450 * 2.6, z: -0.1, glow: true });
+        if (age < 3200) for (let i = 0; i < 3; i++) { const ox = Math.cos(b.seed + i * 2.1) * 0.45, oy = Math.sin(b.seed + i * 2.1) * 0.45; sprites.push({ x: b.x + ox, y: b.y + oy, t: BOOM.flame[((now / 110) + i) & 1], h: (0.42 - i * 0.07) * (age > 2400 ? (3200 - age) / 800 : 1), z: -0.02, glow: true }); }
+        if (age > 150 && age < 4800) for (let i = 0; i < 3; i++) { const a2 = (age - 150) / 1000; sprites.push({ x: b.x + Math.cos(b.seed + i) * 0.3, y: b.y + Math.sin(b.seed + i) * 0.3, t: BOOM.smoke[Math.min(2, (a2 / 1.4 + i * 0.3) | 0)], h: 1.2 + a2 * 0.75 + i * 0.3, z: 0.4 + a2 * (0.6 + i * 0.25) + i * 0.4 }); }
+        if (age < 700) for (let i = 0; i < 8; i++) { const a3 = b.seed + i * 0.8, r3 = age / 700 * (1.2 + (i % 3) * 0.6), t3 = age / 700; sprites.push({ x: b.x + Math.cos(a3) * r3, y: b.y + Math.sin(a3) * r3, t: BOOM.dirt, h: 0.08, z: 2.4 * t3 * (1 - t3) * (1 + (i % 2)) }); }
+      }
+      if (myGun) sprites.push({ x: myGun.x + Math.cos(me.a) * gunR, y: myGun.y + Math.sin(me.a) * gunR, t: BOOM.mark, h: 0.5, z: 0.05, glow: true });   // nişan: merminin düşeceği yer
+    }
     WLD.MGS.forEach((m, i) => { if (!(me.mount === i && me.alive && !cam.spec) && (!lay || (m.L || 0) === camL)) sprites.push({ x: m.x, y: m.y, t: DEC.maxim.t, h: DEC.maxim.h }); });
     visible.length = 0;
     if (inGame) {
@@ -1729,8 +1792,22 @@
     }
     return true;
   }
+  function drawGunView(now) {   // sahra topu: kalkan plakaları ve namlu (menzil arttıkça namlu kalkar)
+    const g = vctx, t = now - gunLast, el = (gunR - BB.GUN.minR) / (BB.GUN.maxR - BB.GUN.minR), rec = t < 260 ? 10 * (1 - t / 260) : 0;
+    const P = (c, pts) => { g.fillStyle = c; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); };
+    const top = 112 - el * 26 + rec, cxv = RW / 2;
+    P('#3c3a2c', [cxv - 15, RH + 2, cxv + 15, RH + 2, cxv + 6, top, cxv - 6, top]);   // namlu
+    P('#56533e', [cxv - 11, RH + 2, cxv - 3, RH + 2, cxv - 3, top + 2, cxv - 5, top]);
+    P('#222018', [cxv - 6, top, cxv + 6, top, cxv + 5, top + 3, cxv - 5, top + 3]);
+    P('#4a4834', [0, RH, 0, 118 + rec * 0.4, 70, 110 + rec * 0.4, 128, 126, 132, RH]);   // sol kalkan
+    P('#4a4834', [RW, RH, RW, 118 + rec * 0.4, RW - 70, 110 + rec * 0.4, RW - 128, 126, RW - 132, RH]);   // sağ kalkan
+    P('#5e5c44', [0, 118 + rec * 0.4, 70, 110 + rec * 0.4, 72, 114 + rec * 0.4, 0, 122 + rec * 0.4]); P('#5e5c44', [RW, 118 + rec * 0.4, RW - 70, 110 + rec * 0.4, RW - 72, 114 + rec * 0.4, RW, 122 + rec * 0.4]);
+    g.fillStyle = '#2a281e'; for (let i = 0; i < 6; i++) { g.fillRect(10 + i * 19, 130 + rec * 0.4, 2, 2); g.fillRect(RW - 12 - i * 19, 130 + rec * 0.4, 2, 2); }
+    if (t < 80) { g.fillStyle = '#fff3a0'; g.fillRect(cxv - 9, top - 12, 18, 12); g.fillStyle = '#ffb040'; g.fillRect(cxv - 14, top - 7, 28, 5); }
+  }
   function drawWeapon(now) {
     const p = myP(); if (!p) return;
+    if (me.gun != null && me.alive) { drawGunView(now); return; }
     if (drawWeaponSprite(p, now)) return;
     const w = p.w, side = p.team === 'B' ? 1 : 0, L = LOOKS[lookOf(p)];
     const g = vctx, t = now - me.atkT;
@@ -1847,6 +1924,11 @@
       g.fillStyle = '#1a120c'; g.fillRect(bx - 2 * dpr, by - 2 * dpr, bw + 4 * dpr, bh + 4 * dpr); g.fillStyle = '#4a2a1a'; g.fillRect(bx, by, bw, bh);
       g.fillStyle = me.hp > 35 ? '#6ad06a' : '#ff5a4e'; g.fillRect(bx, by, bw * clamp(me.hp, 0, 100) / 100, bh);
       const W = WEAPONS[mp.w]; txt(W.models[mp.team === 'B' ? 1 : 0] + ' · ' + CHARS[mp.ch].name, bx, by - fs * 0.8, fs * 0.85, '#f6e7c8', 'left');
+      if (me.gun != null) {
+        const rl = clamp((now - gunLast) / BB.GUN.cd, 0, 1);
+        txt(BB.GUN.models[mp.team === 'B' ? 1 : 0] + ' · menzil ' + Math.round(gunR) + ' m · ' + (rl < 1 ? 'dolduruluyor…' : 'HAZIR'), cx, ui.height - 46 * dpr, fs * 1.0, rl < 1 ? '#f3c76b' : '#8ae08a');
+        txt('ileri/geri: menzil · sağ/sol: yön', cx, ui.height - 30 * dpr, fs * 0.7, '#f6e7c8');
+      }
     }
     // skor + süre
     const mm = Math.floor(roundLeft / 60000), ss = Math.floor((roundLeft % 60000) / 1000);
@@ -1869,6 +1951,12 @@
       g.fillStyle = p.id === myId ? '#ffffff' : TEAMS[p.team].color; g.fillRect(mx + px * k - 2 * dpr, my + py * k - 2 * dpr, 4 * dpr, 4 * dpr);
     }
     if (me.alive) { g.strokeStyle = '#fff'; g.lineWidth = dpr; g.beginPath(); g.moveTo(mx + me.x * k, my + me.y * k); g.lineTo(mx + (me.x + Math.cos(me.a) * 2) * k, my + (me.y + Math.sin(me.a) * 2) * k); g.stroke(); }
+    if (me.alive && me.gun != null && WLD.GUNS) {   // topta: merminin düşeceği yer
+      const G0 = WLD.GUNS[me.gun], hx = mx + (G0.x + Math.cos(me.a) * gunR) * k, hy = my + (G0.y + Math.sin(me.a) * gunR) * k, r0 = 3 * dpr;
+      g.strokeStyle = '#ff3a2a'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); g.beginPath(); g.moveTo(mx + G0.x * k, my + G0.y * k); g.lineTo(hx, hy); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(hx - r0, hy - r0); g.lineTo(hx + r0, hy + r0); g.moveTo(hx + r0, hy - r0); g.lineTo(hx - r0, hy + r0); g.stroke();
+    }
+    for (const b of blasts) if (!b.muzzle && now - b.t0 < 2500) { g.fillStyle = '#ff8a2a'; g.fillRect(mx + b.x * k - 2 * dpr, my + b.y * k - 2 * dpr, 4 * dpr, 4 * dpr); }
     feed = feed.filter((f) => f.until > now);
     drawFeed(fs);
     const my2 = ui.height * 0.36;
@@ -1918,7 +2006,7 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__bb = { me, players, doll, FP, get phase() { return phase; } };
+  window.__bb = { me, players, doll, FP, blasts, shells, get phase() { return phase; } };
   if (DEV) window.BBdev = { setWorld, time(c, n = 5) { devCam = c; const t0 = performance.now(); for (let i = 0; i < n; i++) render(performance.now()); devCam = null; return (performance.now() - t0) / n; }, shot(c) { devCam = c; render(performance.now()); devCam = null; return view.toDataURL('image/png'); },
     raw(c) { devCam = c; render(performance.now()); devCam = null; return Array.from(new Uint8Array(img.data.buffer)); } };
 })();
