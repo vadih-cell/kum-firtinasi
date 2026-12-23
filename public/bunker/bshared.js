@@ -315,10 +315,10 @@
     '  ,,,,,,,,,,,,,,,,,....S....S..........SSSSSSSSS...........,,,,,,,,,,,,,,,,,  ',
     '  ,,,,,,,,,,,,,,,,,....S....S..........S.......S...........,,,,,,,,,,,,,,,,,  ',
     '  ,,,,,,,,,,,,,,,,,..SSSSSSSSSSSSSSSSSSSSS.....S...........,,,,,,,,,,,,,,,,,  ',
-    '  ,,,,,,,,,,,,,,,,,..FFFFFFFFFFFFFFFFFFFFFSSSSSSSSSv.......,,,,,,,,,,,,,,,,,  ',
-    ' ,,,,,,,,,,,,,,,,,,..KKKKKKKKKKKKKKKKKKKKKSSSSSSSSSS.......,,,,,,,,,,,,,,,,,, ',
-    ' ,,,,,,,,,,,,,,,,,,......................KFMFFFFFFFF.......,,,,,,,,,,,,,,,,,, ',
-    ' ,,,,,,,,,,,,,,,,,,......................KKKKKKKKKKKK......,,,,,,,,,,,,,,,,,, ',
+    '  ,,,,,,,,,,,,,,,,,..KFKKFKKFKKFKKFKKFKKFSSSSSSSSSSv.......,,,,,,,,,,,,,,,,,  ',
+    ' ,,,,,,,,,,,,,,,,,,......................KKMKFKKFKKFK......,,,,,,,,,,,,,,,,,, ',
+    ' ,,,,,,,,,,,,,,,,,,........................................,,,,,,,,,,,,,,,,,, ',
+    ' ,,,,,,,,,,,,,,,,,,........................................,,,,,,,,,,,,,,,,,, ',
     ' ,,,,,,,,,,,,,,,,,,..wwww...........wwww...................,,,,,,,,,,,,,,,,,, ',
     ' ,,,,,,,,,,,,,,,,,,.............wwwww......................,,,,,,,,,,,,,,,,,, ',
     ' ,,,,,,,,,,,,,,,,,,........................................,,,,,,,,,,,,,,,,,, ',
@@ -334,15 +334,15 @@
     ' ,,,,,,,,,,,,,,,,,,........................................,,,,,,,,,,,,,,,,,, ',
     ' ,,,,,,,,,,,,,,,,,,............wwwww.......................,,,,,,,,,,,,,,,,,, ',
     ' ,,,,,,,,,,,,,,,,,,.....www.....K..........................,,,,,,,,,,,,,,,,,, ',
-    '  ,,,,,,,,,,,,,,,,,...........KPPPK.......KKKK.............,,,,,,,,,,,,,,,,,  ',
-    '  ,,,,,,,,,,,,,,,,,..........KPPPPPK......KMMK.............,,,,,,,,,,,,,,,,,  ',
-    '  ,,,,,,,,,,,,EE,,,.....KKKKKKPPCPPKKKKKKKKFFKKKKKKKKKKKKKK,,,,,,,,,,,,,,,,,  ',
-    '  ,,,,,,,,,,,,EE,,,....FFFFFFFPPPPPFFFFFFFFFFFFFFFFFFFFFFFK,,,,,,,,,,,,,,,,,  ',
-    '   ,,,,,,,,,,,,,,,,....S..KKKKPPPPPSSSSSSSSSSSSSSSSSSSSSSSK,,,,,,,,,,,,,,,,   ',
-    '   ,,,,,,,,,,,,,,,,....S..KNNKKKKvK...............S......SK,,,,,,,,,,,,,,,,   ',
-    '    ,,,,,,,,,,,,,,,....S..KKNK.............BBBBBBBoBBBBBBSK,,,,,,,,,,,,,,,    ',
-    '    ,,,,,,,,,,,,,,,....S....1.S............BbbbbbbbbbbbbBSK,,,,,,,,,,,,,,,    ',
-    '     ,,,,,,,,,,,,,,....S....2.S............BvbbbbbbbbbbbBSK,,,,,,,,,,,,,,     ',
+    '  ,,,,,,,,,,,,,,,,,...........KPPPK........................,,,,,,,,,,,,,,,,,  ',
+    '  ,,,,,,,,,,,,,,,,,..........KPPPPPK.......................,,,,,,,,,,,,,,,,,  ',
+    '  ,,,,,,,,,,,,EE,,,.....KFKMKKPPCPPKKFKKFKKMMKFKKFKKFKKFKKK,,,,,,,,,,,,,,,,,  ',
+    '  ,,,,,,,,,,,,EE,,,....SSSSSSSPPPPPSSSSSSSSSSSSSSSSSSSSSSSK,,,,,,,,,,,,,,,,,  ',
+    '   ,,,,,,,,,,,,,,,,....S......PPPPP...............S......SK,,,,,,,,,,,,,,,,   ',
+    '   ,,,,,,,,,,,,,,,,....S......KKKvK...............S......SK,,,,,,,,,,,,,,,,   ',
+    '    ,,,,,,,,,,,,,,,....S...................BBBBBBBoBBBBBBSK,,,,,,,,,,,,,,,    ',
+    '    ,,,,,,,,,,,,,,,....S......S............BbbbbbbbbbbbbBSK,,,,,,,,,,,,,,,    ',
+    '     ,,,,,,,,,,,,,,....S......S............BvbbbbbbbbbbbBSK,,,,,,,,,,,,,,     ',
     '     ,,,,,,,,,,,,,,....SSSSSSSS............BBoBBBBoBBBBoBSK,,,,,,,,,,,,,,     ',
     '      ,,,,,,,,,,,,,..........................S....S....S...,,,,,,,,,,,,,      ',
     '      ,,,,,,,,,,,,,........................BBoBBBBoBBBBoB..,,,,,,,,,,,,,      ',
@@ -461,7 +461,8 @@
     const k = sm((Math.hypot(ex, ey) - 0.5) / 2.5) * sm((Math.hypot(x - 15, y - 51) - 1.6) / 2);   // yapılara ve tank çıkışına yaklaştıkça düzleşir
     return h * k + 0.05 * k * Math.max(0, Math.sin(x * 1.7 + 0.4) * Math.sin(y * 1.3));
   }
-  const CEPHE_CF = { '.': 0, S: -0.9, F: -0.4, K: 0.45, w: 0, B: 1.08, b: 0, o: 0, P: -0.4, C: -0.4, M: -0.4, N: 0, A: -0.45, 1: -0.3, 2: -0.6, E: 0 };
+  const CEPHE_CF = { '.': 0, S: -0.9, F: -0.4, K: 0.45, w: 0, B: 0.32, b: -0.9, o: -0.9, P: -0.4, C: -0.4, M: -0.35, N: 0, A: -0.45, 1: -0.3, 2: -0.6, E: 0 };
+  const BUNK_C = 0.12, BUNK_R = 0.32;   // gömülü beton sığınak: tavan altı / kum örtülü damın üstü
   const CEPHE_UC = { t: 1.0, r: 1.1, '^': 1.0, h: 0.9, G: 1.5, Q: 1.5, g: 1.5 };   // yer altı tavan yükseklikleri
   function makeLayered(def) {
     const N = def.S.length, NN = N * N, INF = 1e9, CLIMB = 1.0, SLOPE = 1;
@@ -479,7 +480,7 @@
       const i = y * N + x, s = G[0][y][x], u = G[1][y][x];
       if (s === ',' || s === ' ') { SM[i] = 1; F[0][i] = hfAt(x + 0.5, y + 0.5); if (s === ' ') BLK[0][i] = 1; }
       else { F[0][i] = CEPHE_CF[s] != null ? CEPHE_CF[s] : 0; }
-      if (s === 'b' || s === 'o') { C[0][i] = 1.0; R[0][i] = 1.08; }
+      if (s === 'b' || s === 'o') { C[0][i] = BUNK_C; R[0][i] = BUNK_R; }
       if (s === 'P' || s === 'C') { C[0][i] = 0.95; R[0][i] = 1.0; }
       if (s === 'B' || s === 'w' || s === 'C') BLK[0][i] = 1;
       if (s === 'B') OPQ[0][i] = 1;
@@ -497,7 +498,7 @@
         if (c === 'b' || c === 'o') roof = 2; else if ((c === 'P' || c === 'C') && roof < 1) roof = 1;
       }
       F[0][i] = (lo < 9 ? lo : 0) - 0.3;
-      if (roof === 2) { C[0][i] = 1.0; R[0][i] = 1.08; } else if (roof === 1) { C[0][i] = 0.95; R[0][i] = 1.0; }
+      if (roof === 2) { C[0][i] = BUNK_C; R[0][i] = BUNK_R; } else if (roof === 1) { C[0][i] = 0.95; R[0][i] = 1.0; }
     }
     const idx = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx < 0 || cy < 0 || cx >= N || cy >= N ? -1 : cy * N + cx; };
     const cell = (x, y, L = 0) => ch(L, Math.floor(x), Math.floor(y));
@@ -632,9 +633,10 @@
     const LAMPS = DECOR.filter((d) => d.k === 'lamba');
     // Sahra topları: haritadaki top yerleri; namlu karşı üsse bakar
     const GUNS = DECOR.filter((d) => d.k === 'top').map((d) => ({ x: d.x, y: d.y, L: d.L || 0, a: d.y > N / 2 ? -Math.PI / 2 : Math.PI / 2 }));
-    const TANKS = (def.tanks || []).map(([x, y, a]) => ({ x, y, a }));   // tankların tur başındaki yeri (harita koordinatı)
+    const TANKS = (def.tanks || []).map(([x, y, a]) => ({ x, y, a }));
+    const LABELS = (def.labels || []).map(([X, Y, t, L]) => ({ ...at(X, Y), t, L }));   // büyük haritadaki yer adları   // tankların tur başındaki yeri (harita koordinatı)
     return { id: def.id, name: def.name, layered: true, N, G, GRID: G[0], F, C, R, SM, BLK, OPQ, STAIR, HF, HR, HW, INF, hfAt, hmap: def.hmap, SLOPE, CLIMB,
-      MGS, GUNS, TANKS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
+      MGS, GUNS, TANKS, LABELS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
       cell, solid, floorAt, ceilAt, castRay, los, los3, sees, move, walk, bfs };
   }
 
@@ -644,10 +646,14 @@
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true, spawnMin: 32,
       tanks: [[37.5, 55.5, -Math.PI / 2], [20.5, 26.5, Math.PI / 2]],
+      labels: [[4.5, 6.2, 'Revir', 0], [20.5, 3.6, 'Cephanelik', 0], [32.5, 4.6, 'Top', 0], [24.5, 19.2, 'MG', 0],
+        [14, 7.2, 'Komutan', 1], [15.5, 14.4, 'Hela', 1], [20.5, 3.6, 'Cephanelik altı', 1],
+        [13.5, 37.9, 'Top', 0], [24.5, 35.6, 'MG', 0], [8.5, 35.6, 'MG', 0], [31, 42.6, 'Revir', 0], [31, 47.6, 'Cephanelik', 0],
+        [16, 47.6, 'Komutan', 1], [24.3, 46.4, 'Hela', 1], [7.5, 48.0, 'Tank garajı', 1]],
       face: { A: -Math.PI / 2, B: Math.PI / 2 },
-      spawnB: [[3, 15], [5, 15], [7, 15], [9, 15], [11, 15], [13, 15], [15, 15], [17, 15], [19, 15], [21, 15], [24, 17], [26, 17], [28, 17], [30, 17], [9, 6], [20, 9]],
-      spawnA: [[17, 39], [19, 39], [21, 39], [23, 39], [27, 39], [29, 39], [33, 39], [35, 39], [37, 39], [38, 41], [4, 40], [4, 42], [6, 44], [8, 44], [16, 39], [31, 40]],
-      mgs: [[24.5, 18.5, Math.PI / 2], [25.0, 36.5, -Math.PI / 2], [8.5, 40.5, -Math.PI / 2]],
+      spawnB: [[3, 15], [5, 15], [7, 15], [9, 15], [11, 15], [13, 15], [15, 15], [17, 15], [19, 15], [21, 15], [24, 16], [26, 16], [28, 16], [30, 16], [9, 6], [20, 9]],
+      spawnA: [[17, 38], [19, 38], [21, 38], [23, 38], [27, 38], [29, 38], [33, 38], [35, 38], [37, 38], [38, 41], [4, 40], [4, 42], [6, 44], [8, 44], [16, 38], [31, 40]],
+      mgs: [[24.5, 17.5, Math.PI / 2], [25.0, 37.5, -Math.PI / 2], [8.5, 37.5, -Math.PI / 2]],   // siper ağzında, yer hizasından ateş
       decor: [   // kroki koordinatı: [X, Y, süs, kat]
         [2.6, 3.6, 'yatak', 0], [2.6, 5.2, 'yarali', 0], [2.6, 6.8, 'yatak', 0], [2.6, 8.4, 'yarali', 0], [5.4, 6.0, 'hemsireZ', 0], [6.8, 3.6, 'sandik', 0],
         [26.5, 42.6, 'yarali', 0], [28.5, 42.6, 'yatak', 0], [32.5, 42.6, 'yarali', 0], [34.5, 42.6, 'yatak', 0], [30.3, 43.4, 'hemsireB', 0],

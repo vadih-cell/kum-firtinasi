@@ -83,6 +83,7 @@
   #pauseScr .panel { display: flex; flex-direction: column; gap: 10px; align-items: stretch; text-align: center; min-width: 260px; }
   #hud button { font-size: 14px; padding: 4px 8px; box-shadow: 0 2px 0 #8a3b1f; opacity: .85; }
   #touch { position: fixed; inset: 0; z-index: 5; touch-action: none; }
+  #mapHit { position: fixed; z-index: 6; left: 8px; top: 8px; width: 120px; height: 120px; cursor: pointer; }
   #btnMG { position: fixed; right: 16%; bottom: 16%; z-index: 7; width: auto; padding: 8px 16px; font-size: 18px; opacity: .9; }
   #bFire { position: absolute; border-radius: 50%; border: 3px solid rgba(246,231,200,.6); background: rgba(138,59,31,.45); color: #f6e7c8;
     display: flex; align-items: center; justify-content: center; font-weight: 700; touch-action: none; }
@@ -164,6 +165,7 @@
 
 <div id="touch" hidden></div>
 <button id="btnMG" hidden></button>
+<div id="mapHit" hidden title="Haritayı büyüt (M)"></div>
 <div id="pauseScr" hidden><div class="panel"><div class="code" style="font-size:28px">⏸ DURAKLATILDI</div><p id="pauseMsg" class="muted">Botlar ve süre bekliyor.</p><button id="btnResume">▶ Devam</button></div></div>
 <div id="hud" hidden><button id="btnBot" hidden>+ Bot</button><button id="btnPause" hidden title="Oyunu durdur (P)">⏸</button><button id="btnHome" hidden>🏠 Lobi</button><button id="btnExit">🚪 Çık</button><button id="btnSound">🔊</button><button id="btnFull">⛶</button></div>
 <div id="statsScr" class="screen" hidden>

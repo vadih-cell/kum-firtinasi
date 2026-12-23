@@ -50,6 +50,19 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       });
     }
   }
+  // Cephe: botların mevzileri — önce kendi tarafındaki atış basamakları, sonra cepheye yakın siper kareleri
+  const POSTS = new Map();
+  function postsOf(room, t) {
+    const key = room.world + t; if (POSTS.has(key)) return POSTS.get(key);
+    const wd = WD(room), N = wd.N, mid = N / 2, out = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const c = wd.cell(x + 0.5, y + 0.5, 0); if (c !== 'F' && c !== 'S') continue;
+      if ((t === 'A') !== (y + 0.5 > mid)) continue;
+      out.push({ x: x + 0.5, y: y + 0.5, L: 0, f: c === 'F' ? 0 : 1, d: Math.abs(y + 0.5 - mid) });
+    }
+    out.sort((a, b) => a.f - b.f || a.d - b.d);
+    POSTS.set(key, out); return out;
+  }
   // Botlu odada dünya değişince botlar baştan dizilir (Cephe 30'a 30, diğerleri 10'a 10)
   function refill(room) {
     for (const b of list(room)) if (b.bot) room.players.delete(b.id);
@@ -159,12 +172,19 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     const spawned = {};
     for (const t of ['A', 'B']) {
       const sp = WD(room).SPAWNS[t].slice().sort(() => Math.random() - 0.5);
+      const posts = ext(room) ? shuffle(postsOf(room, t).slice(0, 48)) : null; let pi = 0;
+      let gi = ext(room) ? (WD(room).GUNS || []).findIndex((g, i) => gunTeam(room, i) === t) : -1; room.empty = {}; room.crewAt = 0;
       list(room).filter((p) => p.team === t).forEach((p, i) => {
         const s = sp[i % sp.length];
         const face = WD(room).FACE ? WD(room).FACE[t] : t === 'A' ? 0 : Math.PI;
         Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0, shots: 0, hist: null });
         p.mount = null; p.gun = null; p.gunLast = 0; p.tank = null;
-        if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
+        if (p.bot) {
+          p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
+          // Cephe: hemen saldırmasınlar — çoğu mevzisinde bekler/savunur, üçte biri ilk dakikadan sonra dalga dalga ilerler
+          if (posts && posts.length) { p.ai.post = posts[pi++ % posts.length]; p.ai.pushAt = now + 4000 + (Math.random() < 0.34 ? rnd(55000, 170000) : 1e12); }
+          if (gi >= 0) { const g = WD(room).GUNS[gi], q = gunSeat(g); crewGun(p, gi, g, now + 4000); Object.assign(p, { x: q.x, y: q.y, a: g.a, L: q.L, gun: gi }); gi = -1; }   // tarafın topçusu
+        }
         spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
       });
     }
@@ -196,7 +216,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   // Sahra topu mermisi düştü: patlama; yakındakilere uzaklığa göre hasar, arada siper kenarı/duvar varsa parçaların çoğu tutulur. Arazi zarar görmez.
   function explode(room, s, G = B.GUN, w = 'sahra') {
     const wd = WD(room), zb = wd.floorAt(s.x, s.y, 0), att = room.players.get(s.by);
-    fx(room, { t: 'boom', x: Math.round(s.x * 100) / 100, y: Math.round(s.y * 100) / 100, s: G === B.GUN ? 1 : 0.6 });
+    fx(room, { t: 'boom', x: Math.round(s.x * 100) / 100, y: Math.round(s.y * 100) / 100, s: G === B.TANK.he ? 0.6 : 1 });
     (room.tanks || []).forEach((t, i) => {
       if (t.dead || i === s.src) return; const d = Math.hypot(t.x - s.x, t.y - s.y) - 0.6; if (d > G.radius) return;   // tank kendi mermisinden hasar almaz
       const k = d <= G.kill ? 1 : Math.pow(1 - (d - G.kill) / (G.radius - G.kill), 1.4);
@@ -211,6 +231,41 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       if (d > 1.2 && !wd.los3(s.x, s.y, zb + 0.35, v.x, v.y, wd.floorAt(v.x, v.y, 0) + 0.6, 0)) k *= 0.2;
       const dmg = Math.round(G.dmg * k); if (dmg >= 3) damage(room, v, dmg, s.by, w);
     }
+  }
+  function launch(room, p, x, y) {   // sahra topu mermisi yola çıktı (düşüş yeri belli, uçuş süresi menzile göre)
+    const g = WD(room).GUNS[p.gun], N = WD(room).N, ix = Math.max(1, Math.min(N - 1, x)), iy = Math.max(1, Math.min(N - 1, y));
+    const T = Math.round(450 + Math.hypot(ix - g.x, iy - g.y) * 13), q = (v) => Math.round(v * 100) / 100;
+    (room.shells || (room.shells = [])).push({ at: Date.now() + T, x: ix, y: iy, by: p.id, G: p.bot ? BOT_SHELL : B.GUN });
+    fx(room, { t: 'gun', id: p.id, i: p.gun, x: q(g.x), y: q(g.y), ex: q(ix), ey: q(iy), T });
+  }
+  // ---------- bot topçular: her tarafın topunda bir bot, ~10-18 sn'de bir karşı siperlere atar ----------
+  const BOT_SHELL = Object.assign({}, B.GUN, { kill: 0.9, radius: 5.5, dmg: 90 });   // bot topçu: hava ve sarsıntı için; savaşı tüfekler belirlesin
+  const gunTeam = (room, i) => (WD(room).GUNS[i].y > WD(room).N / 2 ? 'A' : 'B');
+  const gunSeat = (g) => ({ x: g.x - Math.cos(g.a) * 0.95, y: g.y - Math.sin(g.a) * 0.95, L: g.L || 0 });
+  function crewGun(b, i, g, now) { b.ai.gunI = i; b.ai.post = gunSeat(g); b.ai.pushAt = now + 1e12; b.ai.gunAt = now + rnd(9000, 16000); }
+  function gunner(room, p, now) {
+    const G = B.GUN, g = WD(room).GUNS[p.gun], ai = p.ai; p.mv = 0;
+    if (now < ai.gunAt) return;
+    ai.gunAt = now + rnd(10000, 18000);
+    const en = list(room).filter((v) => v.alive && v.team !== p.team && (v.L || 0) === 0), hum = en.filter((v) => !v.bot);
+    for (let k = 0; k < 8 && en.length; k++) {
+      const v = hum.length && Math.random() < 0.45 ? hum[0] : en[Math.floor(Math.random() * en.length)], th = rnd(0, 6.28), off = v.bot ? rnd(1.5, 8) : rnd(6.5, 10);
+      const x = v.x + Math.cos(th) * off, y = v.y + Math.sin(th) * off, r = Math.hypot(x - g.x, y - g.y), a = Math.atan2(y - g.y, x - g.x);
+      if (r < G.minR || r > G.maxR || Math.abs(angDiff(a, g.a)) > G.trav) continue;
+      if (hum.some((h) => Math.hypot(h.x - x, h.y - y) < 6)) continue;   // oyuncunun tam tepesine düşmez: yakınına düşer, sarsar
+      p.a = a; launch(room, p, x, y); return;
+    }
+  }
+  function crewCheck(room, now) {   // topçusu ölen top: 12 sn sonra mevzideki en yakın bot geçer
+    if (now < (room.crewAt || 0)) return; room.crewAt = now + 2000;
+    (WD(room).GUNS || []).forEach((g, i) => {
+      const ps = list(room).filter((o) => o.alive);
+      if (ps.some((o) => o.gun === i || (o.ai && o.ai.gunI === i))) { room.empty[i] = 0; return; }
+      if (!room.empty[i]) { room.empty[i] = now; return; }
+      if (now - room.empty[i] < 12000) return;
+      const t = gunTeam(room, i), near = ps.filter((o) => o.bot && o.team === t && o.ai.post && now < o.ai.pushAt && (o.L || 0) === 0).sort((u, v) => Math.hypot(u.x - g.x, u.y - g.y) - Math.hypot(v.x - g.x, v.y - g.y))[0];
+      if (near) crewGun(near, i, g, now);
+    });
   }
   function killTank(room, i, by, w) {   // tank vuruldu: yanar, içindeki ölür, enkaz tur sonuna kadar yerinde kalır
     const t = room.tanks[i]; if (!t || t.dead) return;
@@ -307,6 +362,8 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   function botThink(room, p, dt, now) {
     const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w], wd = WD(room);
     if (room.phase !== 'playing') return;
+    if (p.gun != null) { gunner(room, p, now); return; }
+    if (ai.gunI != null && Math.hypot(ai.post.x - p.x, ai.post.y - p.y) < 0.5) { p.gun = ai.gunI; p.x = ai.post.x; p.y = ai.post.y; p.a = wd.GUNS[p.gun].a; return; }
     let foe = null, fd = 1e9, near = null, nd = 1e9;
     if (now >= (ai.scanAt || 0)) {
       ai.scanAt = now + 160 + Math.random() * 100;
@@ -321,14 +378,15 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       foe = ai.foe && ai.foe.alive ? ai.foe : null; near = ai.near && ai.near.alive ? ai.near : null;
       if (foe) fd = Math.hypot(foe.x - p.x, foe.y - p.y);
     }
-    let goal = near;
+    const hold = !!(ai.post && now < ai.pushAt) && !(near && nd < 5);   // mevzide: yakına gelen düşman olmadıkça yerini bırakmaz
+    let goal = hold ? null : near;
     const melee = false;   // yakın dövüş silahı yok (kılıç yerine çifte geldi)
     if (foe) {
       const want = Math.atan2(foe.y - p.y, foe.x - p.x), da = angDiff(want, p.a);
       p.a += Math.max(-L.turn * dt, Math.min(L.turn * dt, da));
       if (ai.seen !== foe.id) { ai.seen = foe.id; ai.seenAt = now + rnd(L.react[0], L.react[1]); }
       if (!melee && fd < W.range) {
-        goal = fd > W.range * 0.5 ? foe : null; // menzildeyse dur ve ateş et
+        goal = hold ? null : fd > W.range * 0.5 ? foe : null; // menzildeyse dur ve ateş et
         if (now >= ai.seenAt && now >= ai.next && Math.abs(da) < 0.2) {
           attack(room, p, p.x, p.y, p.a + rnd(-L.err, L.err) * (0.5 + fd / 10));
           ai.next = now + W.cd * L.rate * rnd(1, 1.4);
@@ -340,6 +398,10 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         }
       } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
     } else ai.seen = null;
+    if (hold && !goal && !(foe && fd < W.range)) {   // mevziye git; varınca düşman tarafına bakıp bekle
+      if (Math.hypot(ai.post.x - p.x, ai.post.y - p.y) > 0.35) goal = ai.post;
+      else if (!foe) p.a += angDiff(p.team === 'A' ? -Math.PI / 2 : Math.PI / 2, p.a) * Math.min(1, dt * 3);
+    }
     if (goal) {
       if (now > ai.pathT || !ai.path.length) { ai.path = wd.bfs ? wd.bfs(Math.floor(p.x), Math.floor(p.y), p.L || 0, Math.floor(goal.x), Math.floor(goal.y), goal.L || 0) : bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 500 + Math.random() * 300; }
       const n = ai.path[0];
@@ -386,9 +448,10 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         continue;
       }
       if (room.phase === 'countdown' && now >= room.phaseEnd) room.phase = 'playing';
-      if (room.shells && room.shells.length) for (let i = room.shells.length - 1; i >= 0; i--) if (now >= room.shells[i].at) { const s0 = room.shells[i]; room.shells.splice(i, 1); if (room.phase === 'playing') explode(room, s0); }
+      if (room.shells && room.shells.length) for (let i = room.shells.length - 1; i >= 0; i--) if (now >= room.shells[i].at) { const s0 = room.shells[i]; room.shells.splice(i, 1); if (room.phase === 'playing') explode(room, s0, s0.G); }
       if (room.phase === 'playing') {
         for (const p of list(room)) if (p.bot && p.alive) botThink(room, p, 0.05, now);
+        if (ext(room) && room.phase === 'playing') crewCheck(room, now);
         const aliveA = list(room).filter((p) => p.inRound && p.alive && p.team === 'A').length;
         const aliveB = list(room).filter((p) => p.inRound && p.alive && p.team === 'B').length;
         if (!aliveA || !aliveB) endRound(room, aliveA ? 'A' : aliveB ? 'B' : null);
@@ -490,7 +553,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const room = roomOf(); if (!room || !room.solo || room.adminId !== socket.id || !INMATCH[room.phase]) return;
       const now = Date.now();
       if (d && d.on && !room.paused) { room.paused = true; room.pausedAt = now; }
-      else if (!(d && d.on) && room.paused) { const dt = now - room.pausedAt; room.phaseEnd += dt; room.roundEnd += dt; room.paused = false; for (const s0 of room.shells || []) s0.at += dt; }
+      else if (!(d && d.on) && room.paused) { const dt = now - room.pausedAt; room.phaseEnd += dt; room.roundEnd += dt; room.paused = false; for (const s0 of room.shells || []) s0.at += dt; for (const b of list(room)) if (b.ai) { if (b.ai.pushAt) b.ai.pushAt += dt; if (b.ai.gunAt) b.ai.gunAt += dt; } }
       nsp.to(room.code).emit('paused', { on: !!room.paused });
     });
     socket.on('st', (d) => {
@@ -499,7 +562,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       if (p.tank != null) {
         const room = roomOf(), t = room.tanks && room.tanks[p.tank], wd = WD(room); if (!t || t.dead) return;
         const x = num(d.x, t.x), y = num(d.y, t.y);
-        if (Math.hypot(x - t.x, y - t.y) < 2 && !wd.solid(x, y, 0)) { t.x = x; t.y = y; }
+        if (Math.hypot(x - t.x, y - t.y) < 2 && (!wd.solid(x, y, 0) || wd.cell(x, y, 0) === 'w')) { t.x = x; t.y = y; }   // tank dikenli teli ezer
         t.ta = num(d.ta, t.ta); p.x = t.x; p.y = t.y; p.L = 0; p.a = t.ta + Math.max(-B.TANK.arc, Math.min(B.TANK.arc, angDiff(num(d.a, p.a), t.ta))); p.mv = 0; return;
       }
       if (p.gun != null) { const g = (WD(roomOf()).GUNS || [])[p.gun]; if (g) p.a = g.a + Math.max(-B.GUN.trav, Math.min(B.GUN.trav, angDiff(num(d.a, p.a), g.a))); p.mv = 0; return; }   // topta yürünmez
@@ -533,6 +596,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
       const G = WD(room).GUNS || [], i = Math.round(num(d && d.i, -1)), g = G[i];
       if (!ext(room) || !g || !p.alive || room.paused || !['countdown', 'playing'].includes(room.phase) || Math.hypot(p.x - g.x, p.y - g.y) > 1.8 || (g.L || 0) !== (p.L || 0)) return cb({ err: 1 });
+      for (const o of list(room)) if (o.bot && o.ai && o.ai.gunI === i) { o.gun = null; o.ai.gunI = null; const ps = postsOf(room, o.team); o.ai.post = ps[Math.floor(Math.random() * Math.min(48, ps.length))]; }   // bot topçu yerini oyuncuya bırakır
       if (list(room).some((o) => o !== p && o.alive && o.gun === i)) return cb({ err: 'dolu' });
       p.gun = i; p.mount = null; p.x = g.x - Math.cos(g.a) * 0.95; p.y = g.y - Math.sin(g.a) * 0.95; p.a = g.a;
       cb({ ok: true, x: p.x, y: p.y, a: p.a });
@@ -576,11 +640,8 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const a = g.a + Math.max(-G.trav, Math.min(G.trav, angDiff(num(d.a, g.a), g.a)));
       let r = Math.max(G.minR, Math.min(G.maxR, num(d.r, 30)));
       r += (Math.random() + Math.random() - 1) * (0.8 + r * 0.03);   // dağılım: menzil hatası
-      const side = (Math.random() + Math.random() - 1) * (0.4 + r * 0.012), N = WD(room).N;
-      const ix = Math.max(1, Math.min(N - 1, g.x + Math.cos(a) * r - Math.sin(a) * side)), iy = Math.max(1, Math.min(N - 1, g.y + Math.sin(a) * r + Math.cos(a) * side));
-      const T = Math.round(450 + r * 13);
-      (room.shells || (room.shells = [])).push({ at: now + T, x: ix, y: iy, by: p.id });
-      fx(room, { t: 'gun', id: p.id, i: p.gun, x: Math.round(g.x * 100) / 100, y: Math.round(g.y * 100) / 100, ex: Math.round(ix * 100) / 100, ey: Math.round(iy * 100) / 100, T });
+      const side = (Math.random() + Math.random() - 1) * (0.4 + r * 0.012);
+      launch(room, p, g.x + Math.cos(a) * r - Math.sin(a) * side, g.y + Math.sin(a) * r + Math.cos(a) * side);
     });
     socket.on('liveBot', () => {   // Deneme Alanı: oyun sürerken admin düşman takımına bot ekler
       const room = roomOf(), p = me();
