@@ -605,6 +605,20 @@
     }
     const at = (X, Y) => ({ x: def.ox + X, y: def.oy + Y });   // kroki koordinatından harita koordinatına
     const SPAWNS = { A: def.spawnA.map(([X, Y]) => ({ ...at(X + 0.5, Y + 0.5), L: 0 })), B: def.spawnB.map(([X, Y]) => ({ ...at(X + 0.5, Y + 0.5), L: 0 })) };
+    // 30'a 30 için: verilen doğma noktalarının etrafındaki boş karelerden yenileri (en yakından başlayarak, her seferinde aynı)
+    for (const t of ['A', 'B']) {
+      const sp = SPAWNS[t], seen = new Uint8Array(NN), q = [];
+      for (const s0 of sp) { const i = Math.floor(s0.y) * N + Math.floor(s0.x); if (!seen[i]) { seen[i] = 1; q.push(i); } }
+      for (let h = 0; h < q.length && sp.length < (def.spawnMin || 0); h++) {
+        const c = q[h], cx = c % N, cy = (c / N) | 0, x = cx + 0.5, y = cy + 0.5;
+        if (!sp.some((o) => Math.hypot(o.x - x, o.y - y) < 0.95)) sp.push({ x, y, L: 0 });
+        for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + ax, ny = cy + ay, j = ny * N + nx;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen[j] || STAIR[0][j] || !walk(cx, cy, nx, ny, 0)) continue;
+          seen[j] = 1; q.push(j);
+        }
+      }
+    }
     const MGS = def.mgs.map(([X, Y, a]) => ({ ...at(X, Y), a, L: 0 }));
     const DECOR = [];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -625,7 +639,7 @@
     kamp: makeWorld({ dunes: kampDuneH, rock: kampRock, cap: kampCap, doorsL: KAMP_DOORS_L, mgL: KAMP_MG_L, bagsL: KAMP_BAGS_L, ringsL: KAMP_RINGS_L, duneChars: '#DR', id: 'kamp', name: 'Çöl Kampı', left: LEFT, decorL: DECOR_L,
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
-    cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true,
+    cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true, spawnMin: 32,
       face: { A: -Math.PI / 2, B: Math.PI / 2 },
       spawnB: [[3, 15], [5, 15], [7, 15], [9, 15], [11, 15], [13, 15], [15, 15], [17, 15], [19, 15], [21, 15], [24, 17], [26, 17], [28, 17], [30, 17], [9, 6], [20, 9]],
       spawnA: [[17, 39], [19, 39], [21, 39], [23, 39], [27, 39], [29, 39], [33, 39], [35, 39], [37, 39], [38, 41], [4, 40], [4, 42], [6, 44], [8, 44], [16, 39], [31, 40]],
@@ -656,13 +670,22 @@
   const MG = { name: 'Mitralyöz', models: ['Maxim', 'Maxim'], dmg: 20, cd: 95, range: 32, spread: 0.022, speed: 0, auto: true };
   const TEAMS = { A: { name: 'Bedouins', color: '#e0523e' }, B: { name: 'Zabitans', color: '#4fb35a' } };
   const CHARS = {
-    lawrence: { name: 'Lawrence', team: 'A', unique: true },
-    kuscubasi: { name: 'Kuşçubaşı', team: 'B', unique: true },
-    bedevi: { name: 'Bedevi' },
+    lawrence: { name: 'Lawrence', team: 'A', unique: true, w: ['tufek'] },
+    kuscubasi: { name: 'Kuşçubaşı', team: 'B', unique: true, w: ['tabanca'] },
+    bedevi: { name: 'Bedevi', w: ['tufek', 'tufek', 'tekatim', 'cifte'] },
+    // Cephe 30'a 30 rolleri (seçilmez, maç başında rastgele dağıtılır)
+    ingiliz: { name: 'İngiliz askeri', team: 'A', role: true, w: ['tufek', 'tufek', 'tufek', 'makineli'] },
+    hintli: { name: 'Hintli asker (Sih)', team: 'A', role: true, w: ['tufek', 'tufek', 'tufek', 'makineli'] },
+    seyh: { name: 'Bedevi şeyhi', team: 'A', role: true, w: ['tabanca', 'tekatim'] },
+    osmanli: { name: 'Osmanlı askeri', team: 'B', role: true, w: ['tufek', 'tufek', 'tufek', 'makineli'] },
+    cerkes: { name: 'Çerkes', team: 'B', role: true, w: ['tabanca', 'cifte', 'tufek'] },
   };
+  // 30 kişilik takımda kaç kişi hangi rolde (Lawrence ve Kuşçubaşı tek)
+  const ROLES = { A: [['lawrence', 1], ['ingiliz', 10], ['hintli', 7], ['bedevi', 9], ['seyh', 3]], B: [['kuscubasi', 1], ['osmanli', 16], ['cerkes', 7], ['bedevi', 6]] };
+  const BIG_TEAM = 30;
   const TEAM_MAX = TEAM_SIZE, WIN_ROUNDS = 4, ROUND_TIME = 150000, MAX_HP = 100;
   const SPEED = { walk: 2.3, run: 3.9 };
 
-  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, WEAPONS, TEAMS, CHARS, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
+  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, WEAPONS, TEAMS, CHARS, ROLES, BIG_TEAM, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BB = api;
 })(this);

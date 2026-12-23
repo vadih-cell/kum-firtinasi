@@ -20,6 +20,42 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   const list = (room) => [...room.players.values()];
   const teamCount = (room, t) => list(room).filter((p) => p.team === t).length;
   const humans = (room) => list(room).filter((p) => !p.bot);
+  // Cephe 30'a 30 (şimdilik sadece yöneticinin botlu odasında): taraf seçilir, rol ve silah maç başında rastgele
+  const ext = (room) => !!(room.solo && room.boss && room.world === 'cephe');
+  const cap = (room) => (ext(room) ? B.BIG_TEAM : B.TEAM_MAX);
+  const ROLE_NAMES = {
+    ingiliz: ['Smith', 'Brown', 'Davies', 'Evans', 'Wilson', 'Taylor', 'Hughes', 'Walker', 'Wright', 'Cooper', 'Baker', 'Hill'],
+    hintli: ['Gurdit Singh', 'Harnam Singh', 'Bhag Singh', 'Kishan Singh', 'Lal Singh', 'Jiwan Singh', 'Sundar Singh', 'Mangal Singh', 'Hira Singh'],
+    seyh: ['Şeyh Auda', 'Şeyh Talal', 'Şeyh Nasır', 'Şeyh Zeyd'],
+    bedeviA: ['Hamid', 'Salih', 'Faris', 'Mansur', 'Raşid', 'Abdullah', 'Nasır', 'Yusuf', 'Halid', 'Zeyd', 'Musa', 'Sultan', 'Daud', 'Farraj'],
+    osmanli: ['Mehmet', 'Ahmet', 'Ali', 'Hasan', 'Hüseyin', 'Mustafa', 'İbrahim', 'Osman', 'Halil', 'Rıza', 'Kemal', 'Necip', 'Tevfik', 'Nuri', 'Şükrü', 'Ziya', 'Hakkı', 'Sabri', 'Fehmi', 'Cemal'],
+    cerkes: ['Aslan', 'Kazbek', 'Temir', 'Şamil', 'Kerim', 'Murat', 'Hapaç', 'Tlostan'],
+    bedeviB: ['Halef', 'Cabir', 'Kasım', 'Mahmud', 'Selim', 'Bekir', 'Ömer', 'Sait'],
+    lawrence: ['Lawrence'], kuscubasi: ['Kuşçubaşı'],
+  };
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function assignRoles(room) {
+    if (!ext(room)) { for (const p of list(room)) if (B.CHARS[p.ch].role) p.ch = 'bedevi'; return; }
+    for (const t of ['A', 'B']) {
+      const pool = []; for (const [k, n] of B.ROLES[t]) for (let i = 0; i < n; i++) pool.push(k);
+      shuffle(pool); const used = new Set();
+      shuffle(list(room).filter((p) => p.team === t)).forEach((p, i) => {
+        const ch = pool[i] || 'bedevi', C = B.CHARS[ch];
+        p.ch = ch; p.w = C.w[Math.floor(Math.random() * C.w.length)];
+        if (p.bot) {
+          const names = ROLE_NAMES[ch === 'bedevi' ? 'bedevi' + t : ch] || ['Bot'];
+          let n = names.find((x) => !used.has(x)); if (!n) { let k = 2; while (used.has(names[0] + ' ' + k)) k++; n = names[0] + ' ' + k; }
+          used.add(n); p.nick = n;
+        }
+      });
+    }
+  }
+  // Botlu odada dünya değişince botlar baştan dizilir (Cephe 30'a 30, diğerleri 10'a 10)
+  function refill(room) {
+    for (const b of list(room)) if (b.bot) room.players.delete(b.id);
+    for (const t of ['A', 'B']) while (teamCount(room, t) < cap(room)) addBot(room, t);
+    if (!ext(room)) for (const p of list(room)) if (B.CHARS[p.ch].role) p.ch = 'bedevi';
+  }
 
   const newRoom = (code) => { const r = { code, players: new Map(), hostId: null, adminId: null, phase: 'lobby', phaseEnd: 0, roundEnd: 0, round: 0, score: { A: 0, B: 0 }, botLevel: 0, world: 'kamp', autoAt: 0, backAt: 0 }; rooms.set(code, r); return r; };
   const WD = (room) => B.WORLDS[room.world] || B.WORLDS.kamp;   // odanın dünyası (harita + yükseklik kuralları)
@@ -55,7 +91,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   function info(room) {
     return {
       online: !!room.persistent, autoLeft: room.autoAt ? Math.max(0, room.autoAt - Date.now()) : null, backLeft: room.backAt ? Math.max(0, room.backAt - Date.now()) : null,
-      code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, world: room.world, score: room.score,
+      code: room.code, phase: room.phase, hostId: room.hostId, adminId: room.adminId, botLevel: room.botLevel, world: room.world, score: room.score, big: ext(room), cap: cap(room),
       players: list(room).map((p) => ({ id: p.id, nick: p.nick, team: p.team, ch: p.ch, w: p.w, bot: !!p.bot, away: !!p.away })),
     };
   }
@@ -69,11 +105,15 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
 
   function setChoice(room, p, d) {
     if (!d) return;
-    if ((d.team === 'A' || d.team === 'B') && d.team !== p.team && teamCount(room, d.team) < B.TEAM_MAX && !p.inRound) {
+    if ((d.team === 'A' || d.team === 'B') && d.team !== p.team && !p.inRound && ext(room) && teamCount(room, d.team) >= cap(room)) {
+      const b = list(room).find((o) => o.bot && o.team === d.team);   // 30'a 30 dolu: karşı takımdan bir bot senin eski takımına geçer
+      if (b) { b.team = p.team; p.team = d.team; }
+    } else if ((d.team === 'A' || d.team === 'B') && d.team !== p.team && teamCount(room, d.team) < cap(room) && !p.inRound) {
       p.team = d.team;
       if (B.CHARS[p.ch].team && B.CHARS[p.ch].team !== p.team) p.ch = 'bedevi'; // Lawrence/Kuşçubaşı yanlış takıma geçemez
     }
-    if (d.ch && B.CHARS[d.ch]) {
+    if (ext(room)) return;   // Cephe 30'a 30: rol ve silah maç başında rastgele
+    if (d.ch && B.CHARS[d.ch] && !B.CHARS[d.ch].role) {
       const C = B.CHARS[d.ch];
       const taken = C.unique && list(room).some((o) => o !== p && o.ch === d.ch);
       if (!taken && (!C.team || C.team === p.team)) p.ch = d.ch;
@@ -82,7 +122,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   }
 
   function addBot(room, team) {
-    if (teamCount(room, team) >= B.TEAM_MAX) return;
+    if (teamCount(room, team) >= cap(room)) return;
     const used = new Set(list(room).map((p) => p.nick));
     const nick = BOT_NAMES[team].find((n) => !used.has(n)) || 'Bot';
     const p = newPlayer('bot-' + Math.random().toString(36).slice(2, 9), nick, team);
@@ -108,6 +148,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   function startMatch(room) {
     room.autoAt = 0; room.backAt = 0; room.score = { A: 0, B: 0 }; room.round = 0;
     if (stats) for (const p of list(room)) if (!p.bot && !p.away) stats.match(p);
+    assignRoles(room);
     startRound(room);
   }
   function startRound(room) {
@@ -125,7 +166,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
       });
     }
-    room.phase = 'countdown'; room.phaseEnd = now + 4000; room.roundEnd = now + 4000 + B.ROUND_TIME;
+    room.phase = 'countdown'; room.phaseEnd = now + 4000; room.roundEnd = now + 4000 + (ext(room) ? 240000 : B.ROUND_TIME);   // 30'a 30'da tur 4 dakika
     nsp.to(room.code).emit('round', { round: room.round, spawns: spawned, score: room.score });
     sendLobby(room);
   }
@@ -233,11 +274,18 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     const ai = p.ai, L = LV[room.botLevel] || LV[1], W = B.WEAPONS[p.w], wd = WD(room);
     if (room.phase !== 'playing') return;
     let foe = null, fd = 1e9, near = null, nd = 1e9;
-    for (const v of list(room)) {
-      if (!v.alive || v.team === p.team) continue;
-      const d = Math.hypot(v.x - p.x, v.y - p.y);
-      if (d < nd) { nd = d; near = v; }
-      if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y, p.L || 0, v.L || 0)) { fd = d; foe = v; }
+    if (now >= (ai.scanAt || 0)) {
+      ai.scanAt = now + 160 + Math.random() * 100;
+      for (const v of list(room)) {
+        if (!v.alive || v.team === p.team) continue;
+        const d = Math.hypot(v.x - p.x, v.y - p.y);
+        if (d < nd) { nd = d; near = v; }
+        if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y, p.L || 0, v.L || 0)) { fd = d; foe = v; }
+      }
+      ai.foe = foe; ai.near = near;
+    } else {
+      foe = ai.foe && ai.foe.alive ? ai.foe : null; near = ai.near && ai.near.alive ? ai.near : null;
+      if (foe) fd = Math.hypot(foe.x - p.x, foe.y - p.y);
     }
     let goal = near;
     const melee = false;   // yakın dövüş silahı yok (kılıç yerine çifte geldi)
@@ -259,7 +307,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       } else if (melee && fd < W.range && now >= ai.seenAt && Math.abs(da) < 0.5) attack(room, p, p.x, p.y, p.a);
     } else ai.seen = null;
     if (goal) {
-      if (now > ai.pathT || !ai.path.length) { ai.path = wd.bfs ? wd.bfs(Math.floor(p.x), Math.floor(p.y), p.L || 0, Math.floor(goal.x), Math.floor(goal.y), goal.L || 0) : bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 600; }
+      if (now > ai.pathT || !ai.path.length) { ai.path = wd.bfs ? wd.bfs(Math.floor(p.x), Math.floor(p.y), p.L || 0, Math.floor(goal.x), Math.floor(goal.y), goal.L || 0) : bfs(wd, Math.floor(p.x), Math.floor(p.y), Math.floor(goal.x), Math.floor(goal.y)); ai.pathT = now + 500 + Math.random() * 300; }
       const n = ai.path[0];
       if (n) {
         const dx = n.x - p.x, dy = n.y - p.y, d = Math.hypot(dx, dy);
@@ -341,7 +389,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const admin = isAdminNick(d && d.nick), nick = admin ? ADMIN_NAME : publicNick(d && d.nick), dev = devOf(d);
       if (!admin && !claimNick(nick, dev)) return cb({ err: NICK_TAKEN, name: true });
       const code = newCode();
-      const room = newRoom(code); room.solo = true; // botlarla oynamak için özel oda
+      const room = newRoom(code); room.solo = true; room.boss = !!admin; // botlarla oynamak için özel oda (boss: yöneticinin odası)
       const p = join(room, nick, dev);
       room.adminId = socket.id;
       cb({ ok: true, id: socket.id, code, admin: true, solo: true, boss: admin, token: p.token, nick: p.nick });
@@ -440,7 +488,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       const room = roomOf(), p = me();
       if (!room || !p || room.adminId !== socket.id || !WD(room).liveBots || !['countdown', 'playing'].includes(room.phase)) return;
       const team = p.team === 'A' ? 'B' : 'A';
-      if (teamCount(room, team) >= B.TEAM_MAX) return;
+      if (teamCount(room, team) >= cap(room)) return;
       addBot(room, team);
       const bot = list(room).filter((o) => o.bot && o.team === team).pop(), sp = WD(room).SPAWNS[team];
       const s0 = sp[Math.floor(Math.random() * sp.length)];
@@ -448,7 +496,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         ai: { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) } });
       sendLobby(room);
     });
-    socket.on('world', adminOnly((room, d) => { if (d && B.WORLDS[d.id]) room.world = d.id; }));
+    socket.on('world', adminOnly((room, d) => { if (d && B.WORLDS[d.id] && d.id !== room.world) { room.world = d.id; if (room.solo) refill(room); } }));
     socket.on('botLevel', (d) => { const room = roomOf(); if (room && room.adminId === socket.id) { room.botLevel = Math.max(0, Math.min(2, Math.round(num(d && d.lv, 1)))); sendLobby(room); } });
     // bağlantı koptu: hemen silme, GRACE süresince yerini tut
     socket.on('disconnect', () => {

@@ -275,7 +275,22 @@
     kuscubasi: { officer: true, hat: '#2a2420', skin: '#d29c70', must: '#1a1410', robe: '#8f8356', shade: '#6f6440', belt: '#5a3a1e', boots: '#2e2218' },
     bedeviA: { kef: '#ece4d4', check: '#c0392b', agal: '#1a1414', skin: '#b07445', robe: '#a88a62', shade: '#8a6e4a', cloak: '#4a2c1c', trim: '#c99a2e', sash: '#e0523e', feet: '#3a2414', beard: '#2a1a12' },
     bedeviB: { kef: '#efe8da', agal: '#1a1414', skin: '#a86a40', robe: '#ddd0b4', shade: '#b8aa8c', cloak: '#3a2a20', trim: '#8a7a5a', sash: '#4fb35a', feet: '#3a2414', beard: '#2a1a12' },
+    // Cephe 30'a 30 rolleri
+    ingiliz: { officer: true, hatType: 'pith', hat: '#cdb98e', band: '#8a7450', hatSh: '#a8946a', skin: '#e8b896', must: '#8a5a3a', robe: '#b39a68', shade: '#94804f', belt: '#6e5c3a', boots: '#4a3420', puttee: '#9a8458' },
+    hintli: { officer: true, hatType: 'turban', hat: '#d2c296', hatSh: '#b0a074', skin: '#8f5a34', must: '#161010', beardFull: '#161010', robe: '#a8925e', shade: '#88744a', belt: '#5a4a30', boots: '#3a2818', puttee: '#8a7448' },
+    osmanli: { officer: true, hatType: 'kabalak', hat: '#8e8254', hatSh: '#6e6440', skin: '#c8946a', must: '#2a1a10', robe: '#7f7448', shade: '#625a36', belt: '#4a3a22', boots: '#2e2218', puttee: '#6a6040' },
+    cerkes: { officer: true, hatType: 'papakha', hat: '#1e1a16', hatSh: '#3e3832', skin: '#d8a47a', must: '#2a1a10', robe: '#2c2826', shade: '#1c1a18', belt: '#b8b8c0', boots: '#141010', long: true, gazyr: '#d8d8e0' },
+    seyh: { kef: '#f6f2e8', agal: '#141010', skin: '#a8703f', robe: '#efe6d2', shade: '#cabda0', cloak: '#3a2614', trim: '#d8b040', sash: '#5a3a1e', feet: '#3a2414', beard: '#7a746c' },
   };
+  // Başlık çeşitleri (subay/asker gövdesi): kalpak (Kuşçubaşı), mantar miğfer (İngiliz), sarık (Sih), kabalak (Osmanlı), papak (Çerkes)
+  function hatOf(R, L, v) {
+    const t = L.hatType || 'kalpak', c = L.hat, h = L.hatSh || '#4a403a', x = v === 'side' ? 10 : 9;
+    if (t === 'pith') { R(c, x + 1, 0, 5, 1); R(c, x, 1, 7, 3); R(L.band, x, 3, 7, 1); R(c, x - 2, 4, 11, 1); R(h, x - 1, 5, 9, 1); }
+    else if (t === 'turban') { R(c, x + 1, 0, 4, 1); R(c, x, 1, 6, 5); R(h, x, 2, 6, 1); R(h, x + 1, 4, 4, 1); if (v !== 'back') R(h, x + 2, 1, 2, 1); }
+    else if (t === 'kabalak') { R(c, x + 1, 0, 4, 1); R(c, x, 1, 6, 4); R(h, x, 2, 6, 1); R(h, x, 4, 6, 1); }
+    else if (t === 'papakha') { R(c, x - 1, 0, 8, 6); for (let i = 0; i < 4; i++) R(h, x + (i * 2) % 7, 1 + (i % 2) * 2, 1, 1); }
+    else { R(c, x, 1, 6, 5); if (v === 'front') R(h, x + 1, 1, 4, 1); }
+  }
   function drawDoll(g, L, w, dir, fr) {
     const R = (c, x, y, ww, hh) => { if (c) { g.fillStyle = c; g.fillRect(x, y, ww, hh); } };
     const dark = '#2a2a30', wood = '#7a4a24', steel = '#c8ccd4', flash = '#fff3a0';
@@ -289,20 +304,25 @@
     if (dir === 'front' || dir === 'back') {
       // ayaklar
       const lf = walkA ? -1 : walkB ? 1 : 0;
-      if (L.officer) { R(L.shade, 9, 24, 3, 9 + lf); R(L.shade, 12, 24, 3, 9 - lf); R(L.boots, 9, 33 + lf, 3, 6 - lf); R(L.boots, 12, 33 - lf, 3, 6 + lf); }
+      if (L.officer) { R(L.shade, 9, 24, 3, 9 + lf); R(L.shade, 12, 24, 3, 9 - lf); if (L.puttee) { R(L.puttee, 9, 29, 3, 4 + lf); R(L.puttee, 12, 29, 3, 4 - lf); } R(L.boots, 9, 33 + lf, 3, 6 - lf); R(L.boots, 12, 33 - lf, 3, 6 + lf); }
       else { R(L.feet, 9, 37 + lf, 3, 3 - lf); R(L.feet, 13, 37 - lf, 3, 3 + lf); }
       if (dir === 'back') {
-        if (L.officer) { R(L.robe, 7, 12, 10, 13); R(L.belt, 7, 21, 10, 1); R(L.hat, 9, 1, 6, 5); R('#2a1a12', 10, 6, 4, 4); R(L.robe, 5, 13, 2, 10); R(L.robe, 17, 13, 2, 10); }
+        if (L.officer) { R(L.robe, 7, 12, 10, L.long ? 20 : 13); R(L.belt, 7, 21, 10, 1); R(L.hatType === 'turban' ? L.hat : '#2a1a12', 10, 6, 4, 4); hatOf(R, L, 'back'); R(L.robe, 5, 13, 2, 10); R(L.robe, 17, 13, 2, 10); }
         else { R(L.cloak, 6, 12, 12, 25); R(L.robe, 9, 34, 6, 3); R(L.kef, 8, 2, 8, 14); R(L.agal, 9, 5, 6, 1); if (L.check) for (let y = 3; y < 15; y += 2) for (let x = 9; x < 16; x += 2) R(L.check, x, y, 1, 1); }
         if (w === 'tufek') { R(dark, 16, 4, 1, 12); R(wood, 16, 16, 1, 10); }
         if (w === 'kilic') R(steel, 17, 22, 1, 11);
         return;
       }
       if (L.officer) {
-        R(L.robe, 8, 12, 8, 13); R(L.shade, 15, 12, 1, 13); R(L.belt, 8, 21, 8, 1);
-        for (let i = 0; i < 8; i++) R(L.belt, 8 + i, 12 + i, 1, 1);
+        if (L.long) { R(L.robe, 8, 12, 8, 21); R(L.robe, 7, 26, 10, 7); R(L.shade, 15, 12, 1, 21); R(L.shade, 11, 22, 2, 11); }   // Çerkes: dize kadar çerkeska
+        else { R(L.robe, 8, 12, 8, 13); R(L.shade, 15, 12, 1, 13); }
+        R(L.belt, 8, 21, 8, 1);
+        if (L.gazyr) { for (let i = 0; i < 4; i++) { R(L.gazyr, 8, 13 + i, 2, 1); R(L.gazyr, 14, 13 + i, 2, 1); } R(L.gazyr, 11, 22, 2, 3); }   // fişeklikler, kama
+        else for (let i = 0; i < 8; i++) R(L.belt, 8 + i, 12 + i, 1, 1);
         R(L.robe, 6, 13, 2, 10); R(L.robe, 16, 13, 2, 10); R(L.skin, 6, 23, 2, 2); R(L.skin, 16, 23, 2, 2);
-        R(L.hat, 9, 1, 6, 5); R('#4a403a', 10, 1, 4, 1); R(L.skin, 10, 6, 4, 6); R(dark, 10, 8, 1, 1); R(dark, 13, 8, 1, 1); R(L.must, 9, 10, 6, 1);
+        R(L.skin, 10, 6, 4, 6); R(dark, 10, 8, 1, 1); R(dark, 13, 8, 1, 1); R(L.must, 9, 10, 6, 1);
+        if (L.beardFull) { R(L.beardFull, 9, 9, 1, 3); R(L.beardFull, 14, 9, 1, 3); R(L.beardFull, 10, 10, 4, 3); }
+        hatOf(R, L, 'front');
       } else {
         R(L.robe, 8, 12, 8, 25); R(L.shade, 15, 12, 1, 25);
         R(L.cloak, 6, 12, 2, 23); R(L.cloak, 16, 12, 2, 23); R(L.trim, 8, 12, 1, 22); R(L.trim, 15, 12, 1, 22);
@@ -323,9 +343,9 @@
     }
     // yan (sağa bakıyor)
     const st = walkA ? [[9, 0], [14, 0]] : walkB ? [[11, -1], [12, 0]] : [[11, 0], [12, 0]];
-    if (L.officer) { R(L.shade, 10, 24, 4, 9); R(L.boots, st[0][0], 33, 3, 6); R(L.boots, st[1][0], 33, 3, 6); R(L.robe, 10, 12, 5, 13); R(L.belt, 10, 21, 5, 1); }
+    if (L.officer) { R(L.shade, 10, 24, 4, 9); if (L.puttee) R(L.puttee, 10, 29, 4, 4); R(L.boots, st[0][0], 33, 3, 6); R(L.boots, st[1][0], 33, 3, 6); R(L.robe, 10, 12, 5, L.long ? 21 : 13); if (L.long) R(L.robe, 9, 26, 7, 7); R(L.belt, 10, 21, 5, 1); if (L.gazyr) for (let i = 0; i < 4; i++) R(L.gazyr, 13, 13 + i, 2, 1); }
     else { R(L.feet, st[0][0], 37, 3, 3); R(L.feet, st[1][0], 37, 3, 3); R(L.cloak, 8, 12, 3, 24); R(L.robe, 10, 12, 5, 25); R(L.sash, 10, 21, 5, 2); }
-    if (L.officer) { R(L.hat, 10, 1, 6, 5); R(L.skin, 11, 6, 5, 6); R(L.skin, 16, 8, 1, 1); R(dark, 14, 8, 1, 1); R(L.must, 14, 10, 3, 1); R('#2a1a12', 10, 6, 2, 4); }
+    if (L.officer) { R(L.skin, 11, 6, 5, 6); R(L.skin, 16, 8, 1, 1); R(dark, 14, 8, 1, 1); R(L.must, 14, 10, 3, 1); R(L.hatType === 'turban' ? L.hat : '#2a1a12', 10, 6, 2, 4); if (L.beardFull) R(L.beardFull, 12, 9, 4, 3); hatOf(R, L, 'side'); }
     else { R(L.kef, 8, 3, 8, 12); R(L.skin, 13, 6, 3, 6); R(L.skin, 16, 8, 1, 1); R(dark, 14, 8, 1, 1); if (L.beard) R(L.beard, 13, 10, 3, 2); R(L.agal, 10, 4, 6, 1); if (L.check) for (let y = 3; y < 15; y += 2) for (let x = 8; x < 13; x += 2) R(L.check, x, y, 1, 1); }
     const arm = L.officer ? L.robe : L.cloak;
     if (w === 'tufek') { const y = atk ? 16 : 19; R(arm, 12, 13, 3, y - 12); R(wood, 9, y + 1, 8, 2); R(dark, 16, y, 7, 1); R(L.skin, 15, y, 2, 2); if (atk) { R(flash, 22, y - 2, 2, 5); R(flash, 21, y - 1, 1, 3); } }
@@ -337,7 +357,8 @@
     const k = look + w + dir + fr;
     return DOLL[k] || (DOLL[k] = canvasTex(24, 40, (g) => drawDoll(g, LOOKS[look], w === 'makineli' || w === 'tekatim' || w === 'cifte' ? 'tufek' : w, dir, fr)));
   }
-  const lookOf = (p) => (p.ch === 'lawrence' ? 'lawrence' : p.ch === 'kuscubasi' ? 'kuscubasi' : p.team === 'A' ? 'bedeviA' : 'bedeviB');
+  const lookOf = (p) => (LOOKS[p.ch] ? p.ch : p.team === 'A' ? 'bedeviA' : 'bedeviB');
+  const FP_SHEET = { ingiliz: 'kuscubasi', hintli: 'kuscubasi', osmanli: 'kuscubasi', cerkes: 'kuscubasi', seyh: 'bedeviA' };   // birinci şahıs kol/el çizimi: en yakın kıyafet
 
   // ============ SES ============
   let ac = null, nb = null, muted = store.get('bb_mute') === '1';
@@ -467,7 +488,7 @@
     } catch (e) { return false; }
   }
   async function localId(nick) {
-    if (await isAdminPass(nick)) return { nick: 'Keserci', boss: true };
+    if ((store.get('kf_nick') === nick && store.get('kf_boss') === '1') || await isAdminPass(nick)) return { nick: 'Keserci', boss: true };   // sunucu daha önce yönetici dediyse ya da şifre tutuyorsa
     const shown = store.get('kf_nick') === nick && store.get('kf_shown');
     if (shown && shown !== 'Keserci') return { nick: shown, boss: false };
     const c = nick.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) || 'Bedevi';
@@ -589,11 +610,11 @@
     if (!lobby) return;
     $('code').textContent = lobby.online ? 'ONLINE ODA' : 'BOTLU ODA';
     const mine = lobby.players.find((p) => p.id === myId) || {};
-    const admin = ctlOn();
+    const admin = ctlOn(), big = !!lobby.big, cap = lobby.cap || BB.TEAM_MAX;
     for (const t of ['A', 'B']) {
       const box = $('list' + t); box.textContent = '';
       const ps = lobby.players.filter((p) => p.team === t);
-      for (const p of ps) {
+      for (const p of big ? ps.filter((q) => !q.bot) : ps) {
         const row = document.createElement('div'); row.className = 'pl';
         const s = document.createElement('span');
         s.textContent = (p.bot ? '🤖 ' : p.away ? '⏳ ' : '') + p.nick + (p.ch !== 'bedevi' ? ' · ' + CHARS[p.ch].name : '');
@@ -603,11 +624,13 @@
         if (p.bot && admin) { const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = () => socket.emit('removeBot', { id: p.id }); row.append(x); }
         box.append(row);
       }
-      $('join' + t).hidden = mine.team === t || ps.length >= BB.TEAM_MAX;
+      if (big) { const row = document.createElement('div'); row.className = 'pl'; const sp = document.createElement('span'); sp.textContent = '🤖 ' + ps.filter((q) => q.bot).length + ' bot · toplam ' + ps.length; row.append(sp); box.append(row); }
+      $('join' + t).hidden = mine.team === t || (!big && ps.length >= cap);   // 30'a 30'da taraf değişince bir bot yer değiştirir
     }
+    $('pickBox').hidden = big; $('bigNote').hidden = !big;
     const chars = $('chars'); chars.textContent = '';
     for (const [k, C] of Object.entries(CHARS)) {
-      if (C.team && C.team !== mine.team) continue;
+      if (C.role || (C.team && C.team !== mine.team)) continue;
       const b = document.createElement('button'); b.className = 'alt' + (mine.ch === k ? ' sel' : '');
       const taken = C.unique && lobby.players.some((p) => p.ch === k && p.id !== myId);
       b.textContent = C.name + (taken ? ' (dolu)' : ''); b.disabled = taken;
@@ -625,7 +648,8 @@
     if (mine.id) pv.drawImage(doll(lookOf(mine), mine.w, 'front', 'idle').c, 0, 0);
     $('botCtl').hidden = !admin; $('botLbl').textContent = lobby.online ? '🛡️ Admin · botlar' : '🤖 Botlar';
     $('botLv').textContent = 'Bot: ' + ['Kolay', 'Normal', 'Zor'][lobby.botLevel != null ? lobby.botLevel : 1];
-    $('worldBtn').textContent = 'Dünya: ' + WLD.name; $('worldName').textContent = '🗺️ ' + WLD.name;
+    $('worldBtn').textContent = 'Dünya: ' + WLD.name; $('worldName').textContent = '🗺️ ' + WLD.name + (big ? ' · 30\'a 30' : '');
+    $('worldBtn').hidden = !(isBoss() && bossUI);
     const host = admin, ready = lobby.players.length >= 2;
     $('btnStart').hidden = !host; $('btnStart').disabled = !ready;
     $('btnStart').textContent = ready ? 'Başlat (' + lobby.players.length + ' kişi)' : 'En az 2 kişi lazım';
@@ -1654,8 +1678,23 @@
               B: { tabanca: [95.8, 56.5], tufek: [94.1, 58.8], makineli: [94.4, 57.6], tekatim: [92.9, 57.4], cifte: [95.3, 59.6], mitralyoz: [89.6, 64.9] } },
     img: {} };
   for (const k of ['lawrence', 'bedeviA', 'kuscubasi', 'bedeviB']) { const im = new Image(); im.src = 'fp/fp_' + k + '.png?v=4'; FP.img[k] = im; }
+  // Rollerin birinci şahıs kolları: Kuşçubaşı'nın üniforma renkleri (açık/gölge/koyu) role göre boyanır
+  FP.img.kuscubasi.addEventListener('load', () => {
+    const im = FP.img.kuscubasi, W = im.naturalWidth, H = im.naturalHeight, src = [[207, 189, 124], [164, 150, 98], [121, 111, 73]];
+    const base = { ingiliz: [214, 192, 140], hintli: [198, 176, 118], osmanli: [166, 154, 98], cerkes: [72, 66, 62] };
+    const c0 = document.createElement('canvas'); c0.width = W; c0.height = H; const g0 = c0.getContext('2d'); g0.drawImage(im, 0, 0); const d0 = g0.getImageData(0, 0, W, H);
+    for (const [k, b] of Object.entries(base)) {
+      const tg = [b, b.map((v) => Math.round(v * 0.79)), b.map((v) => Math.round(v * 0.585))];
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), d = g.createImageData(W, H), a = d.data, o = d0.data;
+      for (let i = 0; i < a.length; i += 4) {
+        a[i] = o[i]; a[i + 1] = o[i + 1]; a[i + 2] = o[i + 2]; a[i + 3] = o[i + 3];
+        for (let j = 0; j < 3; j++) if (Math.abs(o[i] - src[j][0]) + Math.abs(o[i + 1] - src[j][1]) + Math.abs(o[i + 2] - src[j][2]) < 14) { a[i] = tg[j][0]; a[i + 1] = tg[j][1]; a[i + 2] = tg[j][2]; break; }
+      }
+      g.putImageData(d, 0, 0); c.complete = true; c.naturalWidth = W; FP.img[k] = c;
+    }
+  });
   function drawWeaponSprite(p, now) {
-    const im = FP.img[lookOf(p)]; if (!im || !im.complete || !im.naturalWidth) return false;
+    const lk = lookOf(p), im = FP.img[lk] || FP.img[FP_SHEET[lk]]; if (!im || !im.complete || !im.naturalWidth) return false;
     const w = me.mount != null ? 'mitralyoz' : p.w, team = p.team === 'B' ? 'B' : 'A', g = vctx, t = now - me.atkT;
     const bx = me.moving ? Math.sin(me.bob) * 4 : 0, by = me.moving ? Math.abs(Math.cos(me.bob)) * 4 : 0;
     let fi = FP.idx[w] != null ? FP.idx[w] : 0, dx = 0, dy = 0, flash = 0;
@@ -1816,8 +1855,9 @@
     txt('–', cx, 12 * dpr + fs * 0.4, fs * 0.9, '#f6e7c8');
     if (phase === 'playing') txt(mm + ':' + String(ss).padStart(2, '0'), cx, 12 * dpr + fs * 1.5, fs * 0.8, '#f6e7c8');
     const alive = (t) => [...players.values()].filter((p) => p.team === t && p.alive && p.inRound).length;
-    txt('●'.repeat(alive('A')), cx - fs * 1.2, 12 * dpr + fs * 2.5, fs * 0.6, TEAMS.A.color, 'right');
-    txt('●'.repeat(alive('B')), cx + fs * 1.2, 12 * dpr + fs * 2.5, fs * 0.6, TEAMS.B.color, 'left');
+    const dots = (n) => (n > 12 ? n + ' ●' : '●'.repeat(n));   // 30'a 30'da sayı
+    txt(dots(alive('A')), cx - fs * 1.2, 12 * dpr + fs * 2.5, fs * 0.6, TEAMS.A.color, 'right');
+    txt(dots(alive('B')), cx + fs * 1.2, 12 * dpr + fs * 2.5, fs * 0.6, TEAMS.B.color, 'left');
     // küçük harita (sadece takım arkadaşları)
     const mL = WLD.layered ? (cam.L || 0) : 0;
     if (!miniC || miniC.L !== mL) { miniC = minimapBase(mL); miniC.L = mL; }
@@ -1878,7 +1918,7 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__bb = { me, players, get phase() { return phase; } };
+  window.__bb = { me, players, doll, FP, get phase() { return phase; } };
   if (DEV) window.BBdev = { setWorld, time(c, n = 5) { devCam = c; const t0 = performance.now(); for (let i = 0; i < n; i++) render(performance.now()); devCam = null; return (performance.now() - t0) / n; }, shot(c) { devCam = c; render(performance.now()); devCam = null; return view.toDataURL('image/png'); },
     raw(c) { devCam = c; render(performance.now()); devCam = null; return Array.from(new Uint8Array(img.data.buffer)); } };
 })();
