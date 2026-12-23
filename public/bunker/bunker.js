@@ -283,6 +283,57 @@
     mark: canvasTex(16, 16, (g) => { g.strokeStyle = '#ff3a2a'; g.lineWidth = 2; g.beginPath(); g.arc(8, 8, 6, 0, 7); g.stroke(); g.fillStyle = '#ff3a2a'; g.fillRect(7, 2, 2, 12); g.fillRect(2, 7, 12, 2); }),
   };
   const shells = [], blasts = [];
+  // Mark IV: eşkenar dörtgen yan profil (paletler gövdeyi saran), iki yan kule (6 librelik), üstte kabin. X ileri, Y sol, Z yukarı (oyun birimi).
+  const TANK_TEX = (() => {
+    const PR = [[-1.8, 0.62], [-1.62, 0.18], [-1.3, 0], [0.7, 0], [1.6, 0.68], [1.82, 1.0], [1.6, 1.14], [-1.4, 1.14], [-1.8, 0.86]], YW = 0.78;
+    const PI_ = PR.map(([x, z]) => [0.05 + (x - 0.05) * 0.84, 0.56 + (z - 0.56) * 0.66]);   // yan panelin içi (çevresi palet şeridi)
+    const faces = [];   // [noktalar, renk anahtarı]
+    faces.push([PR.map(([x, z]) => [x, YW, z]), 'band'], [PR.map(([x, z]) => [x, -YW, z]).reverse(), 'band']);
+    for (let i = 0; i < PR.length; i++) { const a = PR[i], b = PR[(i + 1) % PR.length]; faces.push([[[a[0], -YW, a[1]], [b[0], -YW, b[1]], [b[0], YW, b[1]], [a[0], YW, a[1]]], 'track']); }
+    const box = (x0, x1, y0, y1, z0, z1, k) => {
+      const v = (x, y, z) => [x, y, z];
+      faces.push([[v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)], k], [[v(x0, y0, z0), v(x0, y1, z0), v(x1, y1, z0), v(x1, y0, z0)], k],
+        [[v(x1, y0, z0), v(x1, y1, z0), v(x1, y1, z1), v(x1, y0, z1)], k], [[v(x0, y0, z0), v(x0, y0, z1), v(x0, y1, z1), v(x0, y1, z0)], k],
+        [[v(x0, y1, z0), v(x0, y1, z1), v(x1, y1, z1), v(x1, y1, z0)], k], [[v(x0, y0, z0), v(x1, y0, z0), v(x1, y0, z1), v(x0, y0, z1)], k]);
+    };
+    box(-0.35, 0.45, YW, 1.06, 0.3, 0.82, 'spon'); box(-0.35, 0.45, -1.06, -YW, 0.3, 0.82, 'spon');   // yan kuleler
+    box(0.45, 1.05, 0.93, 1.0, 0.52, 0.6, 'gun'); box(0.45, 1.05, -1.0, -0.93, 0.52, 0.6, 'gun');     // 6 librelik namlular
+    box(0.45, 1.15, -0.42, 0.42, 1.02, 1.32, 'cab'); box(-0.7, 0.2, 0.08, 0.2, 1.02, 1.1, 'pipe');   // kabin, egzoz
+    const norm = (f) => { const [a, b, c] = f; const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; return n.map((q) => q / l); };
+    const COLS = [
+      { side: [164, 148, 100], band: [86, 74, 56], track: [70, 60, 46], spon: [150, 134, 90], gun: [52, 50, 44], cab: [156, 140, 94], pipe: [60, 54, 46], stripe: true },
+      { side: [126, 130, 106], band: [74, 72, 58], track: [64, 62, 50], spon: [116, 120, 98], gun: [50, 50, 46], cab: [120, 124, 102], pipe: [56, 54, 48] },
+      { side: [62, 56, 50], band: [40, 36, 32], track: [36, 32, 28], spon: [56, 50, 44], gun: [30, 28, 26], cab: [58, 52, 46], pipe: [34, 30, 28] },
+    ];
+    const S = 18, W = 80, H = 46, GY = 8, PITCH = 0.2, cp = Math.cos(PITCH), sp = Math.sin(PITCH);
+    return COLS.map((C) => Array.from({ length: 16 }, (_, k) => canvasTex(W, H, (g) => {
+      const ph = k / 16 * Math.PI * 2, cx = Math.cos(ph), cy = Math.sin(ph), rx = -cy, ry = cx;   // kamera tankın önüne göre ph açısında
+      const L0 = [rx * -0.5 + cx * 0.45, ry * -0.5 + cy * 0.45, 0.75];
+      const prj = (q) => [W / 2 + (q[0] * rx + q[1] * ry) * S, H - GY - (q[2] * cp - (q[0] * cx + q[1] * cy) * sp) * S, -(q[0] * cx + q[1] * cy)];
+      const list = [];
+      for (const [pts, key] of faces) {
+        const n = norm(pts); if (n[0] * cx * cp + n[1] * cy * cp + n[2] * sp <= 0.001) continue;   // arka yüzler çizilmez
+        const P = pts.map(prj), depth = P.reduce((a, q) => a + q[2], 0) / P.length;
+        const lit = 0.55 + 0.45 * Math.max(0, n[0] * L0[0] + n[1] * L0[1] + n[2] * L0[2]);
+        list.push({ P, depth, col: C[key].map((v) => Math.min(255, Math.round(v * lit))), key, n });
+      }
+      list.sort((a, b) => b.depth - a.depth);
+      for (const f of list) {
+        g.fillStyle = 'rgb(' + f.col.join(',') + ')'; g.beginPath(); g.moveTo(f.P[0][0], f.P[0][1]); for (const q of f.P.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); g.fill();
+        if (f.key === 'band') {   // yan yüz: çevresi palet şeridi (baklalar), içi gövde rengi
+          const sgn = f.n[1] > 0 ? 1 : -1, lit = f.col[0] / C.band[0];
+          g.fillStyle = 'rgba(24,20,14,0.7)';
+          for (let i = 0; i < PR.length; i++) { const a = PR[i], b = PR[(i + 1) % PR.length], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let t = 0; t < L2; t += 0.16) { const q = prj([a[0] + (b[0] - a[0]) * t / L2, sgn * YW, a[1] + (b[1] - a[1]) * t / L2]); g.fillRect(q[0] | 0, q[1] | 0, 1, 1); } }
+          const IP = PI_.map(([x, z]) => prj([x, sgn * (YW + 0.01), z]));
+          g.fillStyle = 'rgb(' + C.side.map((v) => Math.min(255, Math.round(v * lit))).join(',') + ')'; g.beginPath(); g.moveTo(IP[0][0], IP[0][1]); for (const q of IP.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); g.fill();
+          g.fillStyle = 'rgba(40,32,24,0.5)'; for (const [x, z] of [[-1.0, 0.8], [-0.4, 0.8], [0.9, 0.8], [-1.0, 0.35], [0.9, 0.35]]) { const q = prj([x, sgn * (YW + 0.01), z]); g.fillRect(q[0] | 0, q[1] | 0, 1, 1); }
+          if (C.stripe) { for (const [zz, c] of [[0.86, '#c8302a'], [0.8, '#f0ece0'], [0.74, '#c8302a']]) { const q0 = prj([1.45, sgn * YW, zz]), q1 = prj([1.7, sgn * YW, zz]); g.fillStyle = c; g.fillRect(Math.min(q0[0], q1[0]) | 0, q0[1] | 0, Math.max(1, Math.abs(q1[0] - q0[0])) | 0, 1); } }
+        }
+      }
+    })));
+  })();
+  const TANK_TH = 46 / 18, TANK_TZ = -8 / 18;
+  const tanksS = [];   // sunucudan gelen tank durumları (kendi sürdüğün tank yerelde)
   const PUFF = { sand: canvasTex(8, 8, (g) => { g.fillStyle = '#e8c890'; g.beginPath(); g.arc(4, 4, 3.5, 0, 7); g.fill(); g.fillStyle = '#f6e0b0'; g.fillRect(2, 2, 2, 2); }),
     blood: canvasTex(8, 8, (g) => { g.fillStyle = '#a82a2a'; g.beginPath(); g.arc(4, 4, 3, 0, 7); g.fill(); g.fillStyle = '#d84a3a'; g.fillRect(3, 2, 2, 2); }) };
 
@@ -706,9 +757,11 @@
     if (s.st) snapOff = snapOff === null || Math.abs(recv - s.st - snapOff) > 5000 ? recv - s.st : Math.min(snapOff + 0.02, recv - s.st);
     const now = s.st ? s.st + snapOff : recv;   // paketler toplu gelse de 50 ms arayla dizilir: botlar fırlamaz
     phase = s.ph; phaseLeft = s.pe; roundLeft = s.rt; if (!!s.pz !== paused) setPaused(!!s.pz);
-    for (const [id, x, y, a, hp, alive, inR, mv, L] of s.pl) {
+    if (s.tk) { s.tk.forEach(([x, y, ta, hp, dead, occ], i) => { const T = tanksS[i] || (tanksS[i] = { rx: x, ry: y, rta: ta }); Object.assign(T, { x, y, ta, hp, dead: !!dead, occ: !!occ }); if (Math.hypot(T.rx - x, T.ry - y) > 3) { T.rx = x; T.ry = y; T.rta = ta; } }); tanksS.length = s.tk.length; }
+    else if (tanksS.length) tanksS.length = 0;
+    for (const [id, x, y, a, hp, alive, inR, mv, L, tk] of s.pl) {
       const p = P(id);
-      p.hp = hp; p.alive = !!alive; p.inRound = !!inR; p.mv = mv; p.L = L || 0;
+      p.hp = hp; p.alive = !!alive; p.inRound = !!inR; p.mv = mv; p.L = L || 0; p.inTank = !!tk;
       if (id === myId) { me.hp = hp; me.alive = !!alive; me.inRound = !!inR; if (me.needSync) { me.x = x; me.y = y; me.a = a; me.L = L || 0; me.needSync = false; } continue; }
       if (!alive && p.dead) continue;
       p.dead = !alive;
@@ -719,11 +772,11 @@
     if (phase !== lastPhase) { if (phase === 'playing' && lastPhase === 'countdown') { fightUntil = recv + 900; SFX.beep(true); } lastPhase = phase; updateScreens(); }
   });
   socket.on('round', (r) => {
-    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0; me.shots = 0; shells.length = 0; blasts.length = 0; gunLast = -1e9;
+    round = r.round; score = r.score || score; msg = null; lastBeep = -1; puffs.length = 0; me.shots = 0; shells.length = 0; blasts.length = 0; gunLast = -1e9; tankLast = -1e9; tanksS.length = 0;
     for (const [id, s] of Object.entries(r.spawns)) {
       const p = P(id); p.dead = false; p.alive = true; p.inRound = true;
       p.L = s.L || 0;
-      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, gun: null, eyeZ: null });
+      if (id === myId) Object.assign(me, { x: s.x, y: s.y, a: s.a, L: s.L || 0, alive: true, inRound: true, hp: 100, mount: null, gun: null, tank: null, eyeZ: null });
       else { p.rx = p.px = p.tx = s.x; p.ry = p.py = p.ty = s.y; p.ra = p.pa = p.ta = s.a; p.t0 = performance.now(); p.hb = []; }
     }
     if (!r.spawns[myId]) { me.alive = false; me.inRound = false; }
@@ -759,18 +812,22 @@
       shells.push({ x0: e.x, y0: e.y, x1: e.ex, y1: e.ey, t0: now, T: e.T });
       { const dl = Math.hypot(e.ex - e.x, e.ey - e.y) || 1; if (e.id !== myId) blasts.push({ x: e.x + (e.ex - e.x) / dl * 1.6, y: e.y + (e.ey - e.y) / dl * 1.6, t0: now, muzzle: true }); }   // kendi topunda ağız ateşi birinci şahıs çiziminde
       if (e.id !== myId) SFX.top(clamp(1.3 - Math.hypot(e.x - me.x, e.y - me.y) / 60, 0.25, 1));
+    } else if (e.t === 'tshot') {   // tankın 6 librelik topu
+      if (e.id !== myId) { SFX.top(clamp(1.1 - Math.hypot(e.x - me.x, e.y - me.y) / 50, 0.2, 0.8)); blasts.push({ x: e.x, y: e.y, t0: now, muzzle: true }); }
+    } else if (e.t === 'tankDie') {
+      blasts.push({ x: e.x, y: e.y, t0: now, seed: Math.random() * 100, s: 1.3 }); SFX.patla(clamp(1.3 - Math.hypot(e.x - me.x, e.y - me.y) / 50, 0.3, 1));
     } else if (e.t === 'boom') {   // mermi düştü: ateş, toz, duman (arazi zarar görmez)
       const d = Math.hypot(e.x - me.x, e.y - me.y);
-      blasts.push({ x: e.x, y: e.y, t0: now, seed: Math.random() * 100 });
+      blasts.push({ x: e.x, y: e.y, t0: now, seed: Math.random() * 100, s: e.s || 1 });
       for (let i = shells.length - 1; i >= 0; i--) if (Math.hypot(shells[i].x1 - e.x, shells[i].y1 - e.y) < 0.6) { shells.splice(i, 1); break; }
       SFX.patla(clamp(1.25 - d / 50, 0.2, 1) * ((me.L || 0) === 0 ? 1 : 0.4)); shake = Math.max(shake, d < 18 ? 10 * (1 - d / 18) + 1 : 0);
     } else if (e.t === 'slash') { if (e.id !== myId) { const p = players.get(e.id); if (p) p.atkT = now; SFX.kilic(0.7); } }
     else if (e.t === 'hit') { if (e.id === myId) { hurt = 1; shake = 4; SFX.hit(); } if (e.by === myId) { hitT = now; tone(1400, 1800, 0.05, 'square', 0.06); } }
     else if (e.t === 'die') {
       const p = P(e.id); p.alive = false;
-      if (e.id === myId) { me.alive = false; me.mount = null; me.gun = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
+      if (e.id === myId) { me.alive = false; me.mount = null; me.gun = null; me.tank = null; msg = { text: 'Vuruldun!', sub: 'Takım arkadaşını izliyorsun', color: '#ff8a7a', until: now + 2500 }; }
       SFX.die();
-      const kp = players.get(e.by), w = BB.WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : e.w === 'sahra' ? BB.GUN : {});
+      const kp = players.get(e.by), w = BB.WEAPONS[e.w] || (e.w === 'mitralyoz' ? BB.MG : e.w === 'sahra' ? BB.GUN : e.w === 'tanktop' ? BB.TANK : {});
       const model = kp ? w.models && w.models[kp.team === 'B' ? 1 : 0] : '';
       feed.push({ k: nickOf(e.by), kc: tcol(e.by), v: nickOf(e.id), vc: tcol(e.id), w: model, until: now + 6000 }); if (feed.length > 5) feed.shift();
     } else if (e.t === 'left') feed.push({ text: e.nick + ' çıktı', color: '#c9a98a', until: now + 4000 });
@@ -895,6 +952,15 @@
     turnAcc = 0;
     const mgM = me.mount != null ? WLD.MGS[me.mount] : null;
     if (mgM) { fwd = 0; str = 0; me.a = mgM.a + clamp(angDiff(me.a, mgM.a), -1.3, 1.3); }   // yuvada: yürünmez, ±75° döner
+    const tankM = me.tank != null ? tanksS[me.tank] : null;
+    if (tankM && me.alive && !paused) {   // tankta: ileri/geri sür, sağ/sol gövdeyi döndür (nişan da onunla döner), nişan ekranı kaydırarak
+      const T = BB.TANK, dTa = str * T.turn * dt * (fwd < -0.2 ? -1 : 1); me.tta += dTa; me.a += dTa;
+      const v = fwd > 0 ? fwd * T.speed : fwd * T.back, nx = me.x + Math.cos(me.tta) * v * dt, ny = me.y + Math.sin(me.tta) * v * dt;
+      if (Math.abs(v) > 0.05 && tankFree(nx, ny, me.tta)) { me.x = nx; me.y = ny; if (now - motorT > 380) { motorT = now; snd(0.42, 160, 'lowpass', 0.1, 90); } }
+      me.a = me.tta + clamp(angDiff(me.a, me.tta), -T.arc, T.arc);
+      Object.assign(tankM, { x: me.x, y: me.y, ta: me.tta, rx: me.x, ry: me.y, rta: me.tta });
+    }
+    if (tankM) { fwd = 0; str = 0; }
     const gunM = me.gun != null && WLD.GUNS ? WLD.GUNS[me.gun] : null;
     if (gunM) {   // sahra topunda: ileri/geri = menzil, sağ/sol = yön (±40°)
       if (!paused) { gunR = clamp(gunR + fwd * 16 * dt, BB.GUN.minR, BB.GUN.maxR); me.a += str * 0.7 * dt; }
@@ -905,15 +971,21 @@
     me.moving = canMove && len > 0.05; me.running = me.moving && run && fwd > 0.3;
     if (me.moving) {
       const sp = (me.running ? SPEED.run : SPEED.walk) * W.speed * dt / Math.max(1, len);
-      const ca = Math.cos(me.a), sa = Math.sin(me.a);
+      const ca = Math.cos(me.a), sa = Math.sin(me.a), ox0 = me.x, oy0 = me.y;
       WLD.move(me, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp);
+      if (!(me.L || 0)) for (const T of tanksS) if (Math.hypot(me.x - T.rx, me.y - T.ry) < BB.TANK.r && Math.hypot(ox0 - T.rx, oy0 - T.ry) >= BB.TANK.r - 0.05) { me.x = ox0; me.y = oy0; break; }   // tanktan geçilmez
       me.bob += dt * (me.running ? 13 : 9);
     }
     let hold = false;
     if (W.auto) for (const lk of looks.values()) if (lk.fire && lk.moved < 14 && now - lk.t0 > 140) hold = true;
     const tap = now - tapFireAt < 260 || hold;
     if (W.mag && now - me.lastAtk >= W.reload) me.shots = 0;   // çifte: doldurma bitti
-    if (gunM) {
+    if (tankM) {
+      if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - tankLast >= BB.TANK.cd && !tankM.dead) {
+        tankLast = now; me.atkT = now; tapFireAt = -1e9;
+        socket.emit('tankFire', { a: Math.round(me.a * 1000) / 1000 }); SFX.top(0.85); shake = Math.max(shake, 6);
+      }
+    } else if (gunM) {
       if ((firing || tap) && !paused && me.alive && phase === 'playing' && now - gunLast >= BB.GUN.cd) {
         gunLast = now; me.atkT = now; tapFireAt = -1e9;
         socket.emit('gunFire', { a: Math.round(me.a * 1000) / 1000, r: Math.round(gunR * 10) / 10 });
@@ -929,7 +1001,7 @@
       shake = Math.max(shake, pw === 'tufek' || pw === 'tekatim' ? 3 : pw === 'makineli' || pw === 'mitralyoz' ? 1.2 : pw === 'tabanca' ? 1.5 : 0);
     }
     if ((me.L || 0) !== lastL) { lastL = me.L || 0; layerFade = now; me.eyeZ = null; }   // merdivenden kat değişti: kısa karartma
-    if (me.alive && !paused && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0, L: me.L || 0 }); }
+    if (me.alive && !paused && now - lastSend > 50) { lastSend = now; socket.volatile.emit('st', { x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, a: Math.round(me.a * 1000) / 1000, mv: me.moving ? 1 : 0, L: me.L || 0, ta: me.tank != null ? Math.round(me.tta * 1000) / 1000 : undefined }); }
     for (const p of players.values()) {
       if (p.id === myId || p.dead) continue;
       const hb = p.hb, n = hb ? hb.length : 0;
@@ -952,25 +1024,36 @@
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].t > 350) puffs.splice(i, 1);
     for (let i = shells.length - 1; i >= 0; i--) if (now - shells[i].t0 > shells[i].T + 300) shells.splice(i, 1);
+    tanksS.forEach((T, i) => { if (i === me.tank) return; const k = Math.min(1, dt * 8); T.rx += (T.x - T.rx) * k; T.ry += (T.y - T.ry) * k; T.rta += angDiff(T.ta, T.rta) * k; });
     for (let i = blasts.length - 1; i >= 0; i--) if (now - blasts[i].t0 > (blasts[i].muzzle ? 1500 : 5000)) blasts.splice(i, 1);
     shake = Math.max(0, shake - dt * 20); hurt = Math.max(0, hurt - dt * 2.5);
-    { const tz0 = WLD.floorAt(me.x, me.y, me.L || 0) + BB.EYE + (me.gun != null && me.alive ? 0.4 : 0); me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
+    { const tz0 = WLD.floorAt(me.x, me.y, me.L || 0) + BB.EYE + (me.gun != null && me.alive ? 0.4 : me.tank != null && me.alive ? 0.55 : 0); me.eyeZ = me.eyeZ == null ? tz0 : me.eyeZ + (tz0 - me.eyeZ) * Math.min(1, dt * (tz0 < me.eyeZ ? 14 : 6)); }   // siper/basamakta göz yüksekliği (tırmanış biraz yavaş)
     if (phase === 'countdown') { const s = Math.ceil(phaseLeft / 1000); if (s !== lastBeep && s > 0 && s <= 3) { lastBeep = s; SFX.beep(false); } }
     if (!paused) { phaseLeft = Math.max(0, phaseLeft - dt * 1000); roundLeft = Math.max(0, roundLeft - dt * 1000); }
     // mitralyöz yuvası: yakınındaysan "Mitralyöz" düğmesi, yuvadaysan "Bırak"
-    nearMG = -1; nearGun = -1;
-    if (me.alive && me.mount == null && me.gun == null && (phase === 'playing' || phase === 'countdown')) {
+    nearMG = -1; nearGun = -1; nearTank = -1;
+    if (me.alive && me.mount == null && me.gun == null && me.tank == null && (phase === 'playing' || phase === 'countdown')) {
+      if (lobby && lobby.big && !(me.L || 0)) tanksS.forEach((T, i) => { if (!T.dead && !T.occ && Math.hypot(me.x - T.rx, me.y - T.ry) < 2.4) nearTank = i; });
       WLD.MGS.forEach((m, i) => { if (Math.hypot(me.x - m.x, me.y - m.y) < 1.4 && (m.L || 0) === (me.L || 0)) nearMG = i; });
       if (lobby && lobby.big && WLD.GUNS) WLD.GUNS.forEach((g, i) => { if (Math.hypot(me.x - g.x, me.y - g.y) < 1.7 && (g.L || 0) === (me.L || 0)) nearGun = i; });
     }
-    const mgTxt = me.mount != null || me.gun != null ? '✋ Bırak' : nearGun >= 0 ? '💥 Sahra topu' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
+    const mgTxt = me.tank != null ? '✋ Tanktan in' : me.mount != null || me.gun != null ? '✋ Bırak' : nearTank >= 0 ? '🛞 Tanka bin' : nearGun >= 0 ? '💥 Sahra topu' : nearMG >= 0 ? '🔫 Mitralyöz' : '';
     if ($('btnMG').textContent !== mgTxt) $('btnMG').textContent = mgTxt;
     $('btnMG').hidden = !mgTxt;
     $('btnBot').hidden = !(WLD.liveBots && ctlOn() && (phase === 'playing' || phase === 'countdown'));
     $('btnPause').hidden = !canPause();
   }
-  let nearMG = -1, nearGun = -1, gunR = 35, gunLast = -1e9;
+  let nearMG = -1, nearGun = -1, gunR = 35, gunLast = -1e9, nearTank = -1, tankLast = -1e9, motorT = 0;
+  function tankFree(x, y, ta) {   // tank gövdesi (3,4 × 1,6) duvara girmez, dik basamağa çıkmaz, öbür tanka çarpmaz
+    const c = Math.cos(ta), s0 = Math.sin(ta), f0 = WLD.floorAt(me.x, me.y, 0), f1 = WLD.floorAt(x, y, 0);
+    if (Math.abs(f1 - f0) > 0.3) return false;
+    for (const u of [-1.6, 0, 1.6]) for (const v of [-0.75, 0, 0.75]) { const px = x + c * u - s0 * v, py = y + s0 * u + c * v; if (WLD.solid(px, py, 0) || Math.abs(WLD.floorAt(px, py, 0) - f1) > 0.95) return false; }
+    for (let i = 0; i < tanksS.length; i++) if (i !== me.tank && Math.hypot(tanksS[i].rx - x, tanksS[i].ry - y) < 2.3) return false;
+    return true;
+  }
   function toggleMG() {
+    if (me.tank != null) { socket.emit('tankOut', {}, (r) => { if (r) { me.x = r.x; me.y = r.y; } }); me.tank = null; return; }
+    if (nearTank >= 0) { const i = nearTank; socket.emit('tankIn', { i }, (r) => { if (r && r.ok) { me.tank = i; me.x = r.x; me.y = r.y; me.tta = r.ta; me.a = r.ta; me.mount = null; me.gun = null; } }); return; }
     if (me.gun != null) { me.gun = null; socket.emit('gunLeave'); return; }
     if (me.mount != null) { me.mount = null; socket.emit('unmount'); return; }
     if (nearGun >= 0) { const i = nearGun; socket.emit('gunMount', { i }, (r) => { if (r && r.ok) { me.gun = i; me.x = r.x; me.y = r.y; me.a = r.a; } }); return; }
@@ -1664,12 +1747,18 @@
       for (const b of blasts) {
         const age = now - b.t0;
         if (b.muzzle) { if (age < 1400) sprites.push({ x: b.x, y: b.y, t: BOOM.smoke[age < 500 ? 1 : 2], h: 0.6 + age / 1200, z: 0.3 + age / 1400 }); if (age < 90) sprites.push({ x: b.x, y: b.y, t: BOOM.fire[0], h: 0.5, z: 0.25, glow: true }); continue; }
-        if (age < 450) sprites.push({ x: b.x, y: b.y, t: BOOM.fire[Math.min(2, (age / 150) | 0)], h: 0.9 + age / 450 * 2.6, z: -0.1, glow: true });
+        if (age < 450) sprites.push({ x: b.x, y: b.y, t: BOOM.fire[Math.min(2, (age / 150) | 0)], h: (0.9 + age / 450 * 2.6) * (b.s || 1), z: -0.1, glow: true });
         if (age < 3200) for (let i = 0; i < 3; i++) { const ox = Math.cos(b.seed + i * 2.1) * 0.45, oy = Math.sin(b.seed + i * 2.1) * 0.45; sprites.push({ x: b.x + ox, y: b.y + oy, t: BOOM.flame[((now / 110) + i) & 1], h: (0.42 - i * 0.07) * (age > 2400 ? (3200 - age) / 800 : 1), z: -0.02, glow: true }); }
-        if (age > 150 && age < 4800) for (let i = 0; i < 3; i++) { const a2 = (age - 150) / 1000; sprites.push({ x: b.x + Math.cos(b.seed + i) * 0.3, y: b.y + Math.sin(b.seed + i) * 0.3, t: BOOM.smoke[Math.min(2, (a2 / 1.4 + i * 0.3) | 0)], h: 1.2 + a2 * 0.75 + i * 0.3, z: 0.4 + a2 * (0.6 + i * 0.25) + i * 0.4 }); }
+        if (age > 150 && age < 4800) for (let i = 0; i < 3; i++) { const a2 = (age - 150) / 1000; sprites.push({ x: b.x + Math.cos(b.seed + i) * 0.3, y: b.y + Math.sin(b.seed + i) * 0.3, t: BOOM.smoke[Math.min(2, (a2 / 1.4 + i * 0.3) | 0)], h: (1.2 + a2 * 0.75 + i * 0.3) * (b.s || 1), z: 0.4 + a2 * (0.6 + i * 0.25) + i * 0.4 }); }
         if (age < 700) for (let i = 0; i < 8; i++) { const a3 = b.seed + i * 0.8, r3 = age / 700 * (1.2 + (i % 3) * 0.6), t3 = age / 700; sprites.push({ x: b.x + Math.cos(a3) * r3, y: b.y + Math.sin(a3) * r3, t: BOOM.dirt, h: 0.08, z: 2.4 * t3 * (1 - t3) * (1 + (i % 2)) }); }
       }
       if (myGun) sprites.push({ x: myGun.x + Math.cos(me.a) * gunR, y: myGun.y + Math.sin(me.a) * gunR, t: BOOM.mark, h: 0.5, z: 0.05, glow: true });   // nişan: merminin düşeceği yer
+      tanksS.forEach((T, i) => {
+        if (i === me.tank && me.alive && !cam.spec) return;
+        const rel = angDiff(Math.atan2(cam.y - T.ry, cam.x - T.rx), T.rta), k = ((Math.round(rel / (Math.PI / 8)) % 16) + 16) % 16;
+        sprites.push({ x: T.rx, y: T.ry, t: TANK_TEX[T.dead ? 2 : i % 2][k], h: TANK_TH, z: TANK_TZ });
+        if (T.dead) for (let j = 0; j < 2; j++) { sprites.push({ x: T.rx + Math.cos(j * 2.5) * 0.4, y: T.ry + Math.sin(j * 2.5) * 0.4, t: BOOM.flame[((now / 120) + j) & 1], h: 0.5, z: 0.9, glow: true }); sprites.push({ x: T.rx, y: T.ry, t: BOOM.smoke[j], h: 1.4 + j * 0.5, z: 1.4 + j * 0.9 + ((now / 900) % 1) * 0.5 }); }
+      });
     }
     WLD.MGS.forEach((m, i) => { if (!(me.mount === i && me.alive && !cam.spec) && (!lay || (m.L || 0) === camL)) sprites.push({ x: m.x, y: m.y, t: DEC.maxim.t, h: DEC.maxim.h }); });
     visible.length = 0;
@@ -1678,7 +1767,7 @@
         if (!p.inRound) continue;
         if (lay && ((p.id === myId ? me.L : p.L) || 0) !== camL) continue;
         const isMe = p.id === myId; if (isMe && (me.alive || !cam.spec)) continue;
-        if (cam.spec === p) continue;
+        if (cam.spec === p || (p.inTank && p.alive)) continue;   // tanktaki asker görünmez
         const px = isMe ? me.x : p.rx, py = isMe ? me.y : p.ry, pa = isMe ? me.a : p.ra;
         const fx = Math.cos(pa), fy = Math.sin(pa), tcx = cam.x - px, tcy = cam.y - py, tl = Math.hypot(tcx, tcy) || 1;
         const facing = (fx * tcx + fy * tcy) / tl;
@@ -1805,8 +1894,17 @@
     g.fillStyle = '#2a281e'; for (let i = 0; i < 6; i++) { g.fillRect(10 + i * 19, 130 + rec * 0.4, 2, 2); g.fillRect(RW - 12 - i * 19, 130 + rec * 0.4, 2, 2); }
     if (t < 80) { g.fillStyle = '#fff3a0'; g.fillRect(cxv - 9, top - 12, 18, 12); g.fillStyle = '#ffb040'; g.fillRect(cxv - 14, top - 7, 28, 5); }
   }
+  function drawTankView(now) {   // tank içi: perçinli zırh, görüş yarığı, 6 librelik topun kuyruğu
+    const g = vctx, t = now - tankLast, rec = t < 220 ? 8 * (1 - t / 220) : 0;
+    g.fillStyle = '#2e2a22'; g.fillRect(0, 0, RW, 30); g.fillRect(0, 132, RW, RH - 132); g.fillRect(0, 0, 22, RH); g.fillRect(RW - 22, 0, 22, RH);
+    g.fillStyle = '#3e392e'; g.fillRect(22, 26, RW - 44, 4); g.fillRect(22, 132, RW - 44, 4);
+    g.fillStyle = '#1a1712'; for (let x = 30; x < RW - 22; x += 22) { g.fillRect(x, 12, 3, 3); g.fillRect(x, 150, 3, 3); }
+    g.fillStyle = '#4a4436'; g.fillRect(RW / 2 - 20, 140 + rec, 40, RH - 140); g.fillStyle = '#5c5644'; g.fillRect(RW / 2 - 14, 128 + rec, 28, 14); g.fillStyle = '#26231c'; g.fillRect(RW / 2 - 5, 131 + rec, 10, 8);
+    if (t < 90) { g.fillStyle = 'rgba(255,230,150,0.35)'; g.fillRect(22, 30, RW - 44, 102); }
+  }
   function drawWeapon(now) {
     const p = myP(); if (!p) return;
+    if (me.tank != null && me.alive) { drawTankView(now); return; }
     if (me.gun != null && me.alive) { drawGunView(now); return; }
     if (drawWeaponSprite(p, now)) return;
     const w = p.w, side = p.team === 'B' ? 1 : 0, L = LOOKS[lookOf(p)];
@@ -1924,10 +2022,15 @@
       g.fillStyle = '#1a120c'; g.fillRect(bx - 2 * dpr, by - 2 * dpr, bw + 4 * dpr, bh + 4 * dpr); g.fillStyle = '#4a2a1a'; g.fillRect(bx, by, bw, bh);
       g.fillStyle = me.hp > 35 ? '#6ad06a' : '#ff5a4e'; g.fillRect(bx, by, bw * clamp(me.hp, 0, 100) / 100, bh);
       const W = WEAPONS[mp.w]; txt(W.models[mp.team === 'B' ? 1 : 0] + ' · ' + CHARS[mp.ch].name, bx, by - fs * 0.8, fs * 0.85, '#f6e7c8', 'left');
+      if (me.tank != null && tanksS[me.tank]) {
+        const rl = clamp((now - tankLast) / BB.TANK.cd, 0, 1), T = tanksS[me.tank];
+        txt(BB.TANK.models[me.tank % 2] + ' · zırh ' + Math.max(0, T.hp) + '/' + BB.TANK.hp + ' · ' + (rl < 1 ? 'dolduruluyor…' : 'HAZIR'), cx, 12 * dpr + fs * 3.9, fs * 0.95, rl < 1 ? '#f3c76b' : '#8ae08a');
+        txt('ileri/geri: sür · sağ/sol: dön · ekranı kaydır: nişan', cx, 12 * dpr + fs * 5.0, fs * 0.7, '#f6e7c8');
+      }
       if (me.gun != null) {
         const rl = clamp((now - gunLast) / BB.GUN.cd, 0, 1);
-        txt(BB.GUN.models[mp.team === 'B' ? 1 : 0] + ' · menzil ' + Math.round(gunR) + ' m · ' + (rl < 1 ? 'dolduruluyor…' : 'HAZIR'), cx, ui.height - 46 * dpr, fs * 1.0, rl < 1 ? '#f3c76b' : '#8ae08a');
-        txt('ileri/geri: menzil · sağ/sol: yön', cx, ui.height - 30 * dpr, fs * 0.7, '#f6e7c8');
+        txt(BB.GUN.models[mp.team === 'B' ? 1 : 0] + ' · menzil ' + Math.round(gunR) + ' m · ' + (rl < 1 ? 'dolduruluyor…' : 'HAZIR'), cx, 12 * dpr + fs * 3.9, fs * 0.95, rl < 1 ? '#f3c76b' : '#8ae08a');
+        txt('ileri/geri: menzil · sağ/sol: yön', cx, 12 * dpr + fs * 5.0, fs * 0.7, '#f6e7c8');
       }
     }
     // skor + süre
@@ -1956,6 +2059,7 @@
       g.strokeStyle = '#ff3a2a'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); g.beginPath(); g.moveTo(mx + G0.x * k, my + G0.y * k); g.lineTo(hx, hy); g.stroke(); g.setLineDash([]);
       g.beginPath(); g.moveTo(hx - r0, hy - r0); g.lineTo(hx + r0, hy + r0); g.moveTo(hx + r0, hy - r0); g.lineTo(hx - r0, hy + r0); g.stroke();
     }
+    tanksS.forEach((T, i) => { if (mL) return; g.fillStyle = T.dead ? '#3a3430' : i === me.tank ? '#ffffff' : '#c8b88a'; g.fillRect(mx + T.rx * k - 3.5 * dpr, my + T.ry * k - 3.5 * dpr, 7 * dpr, 7 * dpr); g.strokeStyle = '#1a120c'; g.lineWidth = dpr; g.strokeRect(mx + T.rx * k - 3.5 * dpr, my + T.ry * k - 3.5 * dpr, 7 * dpr, 7 * dpr); });
     for (const b of blasts) if (!b.muzzle && now - b.t0 < 2500) { g.fillStyle = '#ff8a2a'; g.fillRect(mx + b.x * k - 2 * dpr, my + b.y * k - 2 * dpr, 4 * dpr, 4 * dpr); }
     feed = feed.filter((f) => f.until > now);
     drawFeed(fs);
@@ -2006,7 +2110,7 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__bb = { me, players, doll, FP, blasts, shells, get phase() { return phase; } };
+  window.__bb = { me, players, doll, FP, blasts, shells, tanksS, TANK_TEX, get phase() { return phase; }, set gunR(v) { gunR = v; } };
   if (DEV) window.BBdev = { setWorld, time(c, n = 5) { devCam = c; const t0 = performance.now(); for (let i = 0; i < n; i++) render(performance.now()); devCam = null; return (performance.now() - t0) / n; }, shot(c) { devCam = c; render(performance.now()); devCam = null; return view.toDataURL('image/png'); },
     raw(c) { devCam = c; render(performance.now()); devCam = null; return Array.from(new Uint8Array(img.data.buffer)); } };
 })();

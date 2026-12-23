@@ -632,8 +632,9 @@
     const LAMPS = DECOR.filter((d) => d.k === 'lamba');
     // Sahra topları: haritadaki top yerleri; namlu karşı üsse bakar
     const GUNS = DECOR.filter((d) => d.k === 'top').map((d) => ({ x: d.x, y: d.y, L: d.L || 0, a: d.y > N / 2 ? -Math.PI / 2 : Math.PI / 2 }));
+    const TANKS = (def.tanks || []).map(([x, y, a]) => ({ x, y, a }));   // tankların tur başındaki yeri (harita koordinatı)
     return { id: def.id, name: def.name, layered: true, N, G, GRID: G[0], F, C, R, SM, BLK, OPQ, STAIR, HF, HR, HW, INF, hfAt, hmap: def.hmap, SLOPE, CLIMB,
-      MGS, GUNS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
+      MGS, GUNS, TANKS, SPAWNS, FACE: def.face, DECOR, LAMPS, liveBots: !!def.liveBots, heights: true, smooth: false,
       cell, solid, floorAt, ceilAt, castRay, los, los3, sees, move, walk, bfs };
   }
 
@@ -642,6 +643,7 @@
       spawnCell: (x, y) => ((y >= 10 && y <= 18 && ((x >= 5 && x <= 9) || (x >= 22 && x <= 26))) ? 'u' : '.') }),
     demo: makeWorld({ id: 'demo', name: 'Deneme Alanı', left: DEMO_LEFT, decorL: DEMO_DECOR_L, spawnCell: () => '.', hmap: demoH, slope: 1, mgL: DEMO_MG_L, liveBots: true }),
     cephe: makeLayered({ id: 'cephe', name: 'Cephe', S: CEPHE_S, U: CEPHE_U, hmap: cepheH, ox: CEPHE_OX, oy: CEPHE_OY, liveBots: true, spawnMin: 32,
+      tanks: [[37.5, 55.5, -Math.PI / 2], [20.5, 26.5, Math.PI / 2]],
       face: { A: -Math.PI / 2, B: Math.PI / 2 },
       spawnB: [[3, 15], [5, 15], [7, 15], [9, 15], [11, 15], [13, 15], [15, 15], [17, 15], [19, 15], [21, 15], [24, 17], [26, 17], [28, 17], [30, 17], [9, 6], [20, 9]],
       spawnA: [[17, 39], [19, 39], [21, 39], [23, 39], [27, 39], [29, 39], [33, 39], [35, 39], [37, 39], [38, 41], [4, 40], [4, 42], [6, 44], [8, 44], [16, 39], [31, 40]],
@@ -684,13 +686,17 @@
   };
   // Sahra topu (1 birim ≈ 1 metre): yüksek patlayıcı mermi ~2,5 m içinde öldürür, ~11 m'ye kadar parça yarası; siper/duvar arkası büyük ölçüde korur.
   // Atış hızı gerçekte dakikada 4-8 (seri atışta daha fazla); burada ~4 sn'de bir. Uçuş süresi oynanabilirlik için kısaltılmış kavis.
-  const GUN = { name: 'Sahra topu', models: ['QF 18-pounder', 'Krupp 7,5 cm'], cd: 4000, minR: 12, maxR: 75, trav: 0.7, kill: 2.5, radius: 11, dmg: 180 };
+  const GUN = { name: 'Sahra topu', models: ['QF 18-pounder', 'Krupp 7,5 cm'], cd: 4000, minR: 12, maxR: 75, trav: 0.7, kill: 2.5, radius: 11, dmg: 180, tankK: 1.3 };
+  // Mark IV tankı (1917 Gazze): ~6 km/sa, iki yan kulede 6 librelik top (öne-yana ateş). Tüfek mermisi işlemez, top/tank mermisi işler.
+  // Oyunda boyu ~3,6 m'ye küçültüldü (dar siper alanına sığsın). Kim yanına gelirse binebilir (karşı tarafın tankı ele geçirilebilir).
+  const TANK = { name: 'Mark IV tankı', models: ['Mark IV · 6 librelik', 'Ganimet Mark IV · 6 librelik'], hp: 420, cd: 2600, arc: 1.9, speed: 1.7, back: 0.9, turn: 0.6, r: 1.15,
+    he: { kill: 1.4, radius: 4.5, dmg: 130, tankK: 1.0 } };
   // 30 kişilik takımda kaç kişi hangi rolde (Lawrence ve Kuşçubaşı tek)
   const ROLES = { A: [['lawrence', 1], ['ingiliz', 10], ['hintli', 7], ['bedevi', 9], ['seyh', 3]], B: [['kuscubasi', 1], ['osmanli', 16], ['cerkes', 7], ['bedevi', 6]] };
   const BIG_TEAM = 30;
   const TEAM_MAX = TEAM_SIZE, WIN_ROUNDS = 4, ROUND_TIME = 150000, MAX_HP = 100;
   const SPEED = { walk: 2.3, run: 3.9 };
 
-  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, GUN, WEAPONS, TEAMS, CHARS, ROLES, BIG_TEAM, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
+  const api = { N, MAP, GRID, SPAWNS, DECOR, cell, solid, castRay, los, move, WORLDS, EYE, MG, GUN, TANK, WEAPONS, TEAMS, CHARS, ROLES, BIG_TEAM, TEAM_MAX, WIN_ROUNDS, ROUND_TIME, MAX_HP, SPEED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BB = api;
 })(this);

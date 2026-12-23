@@ -133,6 +133,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
 
   function removePlayer(room, id) {
     const p = room.players.get(id); if (!p) return;
+    if (p.tank != null && room.tanks && room.tanks[p.tank]) room.tanks[p.tank].driver = null;
     room.players.delete(id);
     fx(room, { t: 'left', id, nick: p.nick });
     if (room.adminId === id) { room.adminId = null; for (const b of list(room)) if (b.bot) room.players.delete(b.id); }
@@ -153,6 +154,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
   }
   function startRound(room) {
     room.round++; room.paused = false; room.shells = [];
+    room.tanks = ext(room) ? (WD(room).TANKS || []).map((t) => ({ x: t.x, y: t.y, ta: t.a, hp: B.TANK.hp, driver: null, last: 0, dead: false })) : [];
     const now = Date.now();
     const spawned = {};
     for (const t of ['A', 'B']) {
@@ -161,7 +163,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
         const s = sp[i % sp.length];
         const face = WD(room).FACE ? WD(room).FACE[t] : t === 'A' ? 0 : Math.PI;
         Object.assign(p, { x: s.x + rnd(-0.15, 0.15), y: s.y + rnd(-0.15, 0.15), a: face, L: s.L || 0, hp: B.MAX_HP, alive: true, inRound: true, last: 0, shots: 0, hist: null });
-        p.mount = null; p.gun = null; p.gunLast = 0;
+        p.mount = null; p.gun = null; p.gunLast = 0; p.tank = null;
         if (p.bot) p.ai = { path: [], pathT: 0, seen: null, seenAt: 0, next: 0, strafe: rnd(-1, 1) };
         spawned[p.id] = { x: p.x, y: p.y, a: p.a, L: p.L };
       });
@@ -184,22 +186,38 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     v.hp -= dmg;
     fx(room, { t: 'hit', id: v.id, by, dmg });
     if (v.hp <= 0) {
-      v.alive = false; v.hp = 0; v.mount = null; v.gun = null; fx(room, { t: 'die', id: v.id, by, w });
+      v.alive = false; v.hp = 0; v.mount = null; v.gun = null;
+      if (v.tank != null && room.tanks && room.tanks[v.tank]) room.tanks[v.tank].driver = null; v.tank = null;
+      fx(room, { t: 'die', id: v.id, by, w });
       if (stats) { if (att && !att.bot && att.team !== v.team) stats.kill(att); if (!v.bot) stats.death(v); }   // admin istatistikleri
     }
   }
 
   // Sahra topu mermisi düştü: patlama; yakındakilere uzaklığa göre hasar, arada siper kenarı/duvar varsa parçaların çoğu tutulur. Arazi zarar görmez.
-  function explode(room, s) {
-    const wd = WD(room), G = B.GUN, zb = wd.floorAt(s.x, s.y, 0);
-    fx(room, { t: 'boom', x: Math.round(s.x * 100) / 100, y: Math.round(s.y * 100) / 100 });
+  function explode(room, s, G = B.GUN, w = 'sahra') {
+    const wd = WD(room), zb = wd.floorAt(s.x, s.y, 0), att = room.players.get(s.by);
+    fx(room, { t: 'boom', x: Math.round(s.x * 100) / 100, y: Math.round(s.y * 100) / 100, s: G === B.GUN ? 1 : 0.6 });
+    (room.tanks || []).forEach((t, i) => {
+      if (t.dead || i === s.src) return; const d = Math.hypot(t.x - s.x, t.y - s.y) - 0.6; if (d > G.radius) return;   // tank kendi mermisinden hasar almaz
+      const k = d <= G.kill ? 1 : Math.pow(1 - (d - G.kill) / (G.radius - G.kill), 1.4);
+      t.hp -= Math.round(G.dmg * k * (G.tankK || 1)); if (t.driver) fx(room, { t: 'hit', id: t.driver, by: s.by, dmg: 0 });
+      if (t.hp <= 0) killTank(room, i, s.by, w);
+    });
     for (const v of list(room)) {
-      if (!v.alive || (v.L || 0) !== 0) continue;   // yer altındakilere işlemez
+      if (!v.alive || (v.L || 0) !== 0 || v.tank != null) continue;   // yer altındakilere ve tank içindekilere işlemez
+      if (att && v !== att && v.team === att.team) continue;   // kendi tarafına hasar yok
       const d = Math.hypot(v.x - s.x, v.y - s.y); if (d > G.radius) continue;
       let k = d <= G.kill ? 1 : Math.pow(1 - (d - G.kill) / (G.radius - G.kill), 1.4);
       if (d > 1.2 && !wd.los3(s.x, s.y, zb + 0.35, v.x, v.y, wd.floorAt(v.x, v.y, 0) + 0.6, 0)) k *= 0.2;
-      const dmg = Math.round(G.dmg * k); if (dmg >= 3) damage(room, v, dmg, s.by, 'sahra');
+      const dmg = Math.round(G.dmg * k); if (dmg >= 3) damage(room, v, dmg, s.by, w);
     }
+  }
+  function killTank(room, i, by, w) {   // tank vuruldu: yanar, içindeki ölür, enkaz tur sonuna kadar yerinde kalır
+    const t = room.tanks[i]; if (!t || t.dead) return;
+    t.dead = true; t.hp = 0;
+    fx(room, { t: 'tankDie', i, x: Math.round(t.x * 100) / 100, y: Math.round(t.y * 100) / 100 });
+    const d = t.driver && room.players.get(t.driver); t.driver = null;
+    if (d) { d.tank = null; damage(room, d, 999, by, w); }
   }
   // Konum geçmişi: her snap anında herkesin yeri (son ~0,8 sn). Atış gelince hedefler atanın ekranda gördüğü ana geri sarılır.
   function posAt(v, vt) {
@@ -243,8 +261,12 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     const wd = WD(room), L = p.L || 0, wall = wd.castRay(x, y, a, range, L, wd.floorAt(x, y, L) + B.EYE);   // kum tepesi/çuval üstünden atış
     let best = null, bd = wall.d;
     const dx = Math.cos(a), dy = Math.sin(a);
+    if (L === 0) for (const t of room.tanks || []) {   // tank zırhı: mermi gövdede durur
+      const ox = t.x - x, oy = t.y - y, tt = ox * dx + oy * dy, pp = Math.abs(ox * dy - oy * dx), r = B.TANK.r * 0.85;
+      if (pp < r && tt > 0) { const hit = tt - Math.sqrt(r * r - pp * pp); if (hit > 0.2 && hit < bd) bd = hit; }
+    }
     for (const v of list(room)) {
-      if (!v.alive || v.team === p.team || v === p || (v.L || 0) !== L) continue;
+      if (!v.alive || v.team === p.team || v === p || (v.L || 0) !== L || v.tank != null) continue;
       const q = (pos && pos.get(v)) || v, ox = q.x - x, oy = q.y - y, t = ox * dx + oy * dy;
       if (t <= 0 || t >= bd) continue;
       const perp = Math.abs(ox * dy - oy * dx);
@@ -289,7 +311,7 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     if (now >= (ai.scanAt || 0)) {
       ai.scanAt = now + 160 + Math.random() * 100;
       for (const v of list(room)) {
-        if (!v.alive || v.team === p.team) continue;
+        if (!v.alive || v.team === p.team || v.tank != null) continue;
         const d = Math.hypot(v.x - p.x, v.y - p.y);
         if (d < nd) { nd = d; near = v; }
         if (d < fd && d < 22 && wd.sees(p.x, p.y, v.x, v.y, p.L || 0, v.L || 0)) { fd = d; foe = v; }
@@ -358,7 +380,8 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       if (room.paused) {   // botlu oda duraklatıldı: botlar, süre, tur akışı bekler (süreler devamda ileri kaydırılır)
         nsp.to(room.code).volatile.emit('snap', {
           st: now, pz: 1, ph: room.phase, pe: Math.max(0, room.phaseEnd - room.pausedAt), rt: Math.max(0, room.roundEnd - room.pausedAt),
-          pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, 0, p.L || 0]),
+          pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, 0, p.L || 0, p.tank != null ? 1 : 0]),
+          tk: room.tanks && room.tanks.length ? room.tanks.map((t) => [Math.round(t.x * 100) / 100, Math.round(t.y * 100) / 100, Math.round(t.ta * 1000) / 1000, t.hp, t.dead ? 1 : 0, t.driver ? 1 : 0]) : undefined,
         });
         continue;
       }
@@ -379,7 +402,8 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       for (const p of list(room)) { const h = p.hist || (p.hist = []); h.push(now, p.x, p.y); if (h.length > 48) h.splice(0, h.length - 48); }
       nsp.to(room.code).volatile.emit('snap', {
         st: now, ph: room.phase, pe: Math.max(0, room.phaseEnd - now), rt: Math.max(0, room.roundEnd - now),   // st: sunucu saati (akıcı ara konum için)
-        pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0, p.L || 0]),
+        pl: list(room).map((p) => [p.id, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100, p.hp, p.alive ? 1 : 0, p.inRound ? 1 : 0, p.mv ? 1 : 0, p.L || 0, p.tank != null ? 1 : 0]),
+        tk: room.tanks && room.tanks.length ? room.tanks.map((t) => [Math.round(t.x * 100) / 100, Math.round(t.y * 100) / 100, Math.round(t.ta * 1000) / 1000, t.hp, t.dead ? 1 : 0, t.driver ? 1 : 0]) : undefined,
       });
     }
   }, 50);
@@ -472,6 +496,12 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
     socket.on('st', (d) => {
       const p = me(); if (!p || !p.alive || !d || (roomOf() || {}).paused) return;
       if (p.mount != null) { const m = WD(roomOf()).MGS[p.mount]; if (m) p.a = m.a + Math.max(-1.3, Math.min(1.3, angDiff(num(d.a, p.a), m.a))); p.mv = 0; return; }
+      if (p.tank != null) {
+        const room = roomOf(), t = room.tanks && room.tanks[p.tank], wd = WD(room); if (!t || t.dead) return;
+        const x = num(d.x, t.x), y = num(d.y, t.y);
+        if (Math.hypot(x - t.x, y - t.y) < 2 && !wd.solid(x, y, 0)) { t.x = x; t.y = y; }
+        t.ta = num(d.ta, t.ta); p.x = t.x; p.y = t.y; p.L = 0; p.a = t.ta + Math.max(-B.TANK.arc, Math.min(B.TANK.arc, angDiff(num(d.a, p.a), t.ta))); p.mv = 0; return;
+      }
       if (p.gun != null) { const g = (WD(roomOf()).GUNS || [])[p.gun]; if (g) p.a = g.a + Math.max(-B.GUN.trav, Math.min(B.GUN.trav, angDiff(num(d.a, p.a), g.a))); p.mv = 0; return; }   // topta yürünmez
       const x = num(d.x, p.x), y = num(d.y, p.y), wd = WD(roomOf() || {});
       let L = p.L || 0;
@@ -508,6 +538,37 @@ return function bunker(io, { isAdminNick, publicNick, ADMIN_NAME, CLOSED, stats,
       cb({ ok: true, x: p.x, y: p.y, a: p.a });
     });
     socket.on('gunLeave', () => { const p = me(); if (p) p.gun = null; });
+    // Tank (şimdilik sadece Cephe 30'a 30): bin, sür, 6 librelik ateşle, in
+    socket.on('tankIn', (d, cb) => {
+      const room = roomOf(), p = me(); if (!room || !p || typeof cb !== 'function') return;
+      const i = Math.round(num(d && d.i, -1)), t = room.tanks && room.tanks[i];
+      if (!ext(room) || !t || t.dead || t.driver || !p.alive || room.paused || !['countdown', 'playing'].includes(room.phase) || (p.L || 0) !== 0 || Math.hypot(p.x - t.x, p.y - t.y) > 2.6) return cb({ err: 1 });
+      t.driver = p.id; p.tank = i; p.mount = null; p.gun = null; p.x = t.x; p.y = t.y;
+      cb({ ok: true, x: t.x, y: t.y, ta: t.ta });
+    });
+    socket.on('tankOut', (d, cb) => {
+      const room = roomOf(), p = me(); if (!room || !p || p.tank == null) return;
+      const t = room.tanks && room.tanks[p.tank], wd = WD(room); p.tank = null; if (!t) return;
+      t.driver = null;
+      for (const da of [Math.PI / 2, -Math.PI / 2, Math.PI, 0]) { const x = t.x + Math.cos(t.ta + da) * 1.7, y = t.y + Math.sin(t.ta + da) * 1.7; if (!wd.solid(x, y, 0)) { p.x = x; p.y = y; break; } }
+      if (typeof cb === 'function') cb({ x: p.x, y: p.y });
+    });
+    socket.on('tankFire', (d) => {
+      const room = roomOf(), p = me(); if (!room || !p || !d || room.paused || p.tank == null || !p.alive || room.phase !== 'playing') return;
+      const T = B.TANK, t = room.tanks && room.tanks[p.tank], now = Date.now(); if (!t || t.dead || now - t.last < T.cd * 0.9) return;
+      t.last = now;
+      const wd = WD(room), a = t.ta + Math.max(-T.arc, Math.min(T.arc, angDiff(num(d.a, t.ta), t.ta))), dx = Math.cos(a), dy = Math.sin(a);
+      const sx = t.x + dx * 1.3, sy = t.y + dy * 1.3;
+      let hd = wd.castRay(sx, sy, a, 60, 0, wd.floorAt(sx, sy, 0) + 0.7).d;
+      for (const v of list(room)) {   // yoldaki ilk asker
+        if (!v.alive || v === p || v.team === p.team || (v.L || 0) !== 0 || v.tank != null) continue;   // kendi askerlerinin üstünden geçer
+        const ox = v.x - sx, oy = v.y - sy, tt = ox * dx + oy * dy; if (tt > 0 && tt < hd && Math.abs(ox * dy - oy * dx) < 0.4) hd = tt;
+      }
+      room.tanks.forEach((o) => { if (o === t) return; const ox = o.x - sx, oy = o.y - sy, tt = ox * dx + oy * dy, pp = Math.abs(ox * dy - oy * dx); if (pp < T.r && tt > 0 && tt - 0.5 < hd) hd = Math.max(0.1, tt - 0.5); });
+      const ex = sx + dx * hd, ey = sy + dy * hd;
+      fx(room, { t: 'tshot', id: p.id, x: Math.round(sx * 100) / 100, y: Math.round(sy * 100) / 100, ex: Math.round(ex * 100) / 100, ey: Math.round(ey * 100) / 100 });
+      explode(room, { x: ex, y: ey, by: p.id, src: p.tank }, T.he, 'tanktop');
+    });
     socket.on('gunFire', (d) => {
       const room = roomOf(), p = me(); if (!room || !p || !d || room.paused || p.gun == null || !p.alive || room.phase !== 'playing') return;
       const G = B.GUN, g = (WD(room).GUNS || [])[p.gun], now = Date.now(); if (!g || now - (p.gunLast || 0) < G.cd * 0.9) return;
